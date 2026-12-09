@@ -28,6 +28,7 @@ const { createStore } = require('./lib/store');
 const { createApns } = require('./lib/apns');
 const { createNotifier } = require('./lib/notify');
 const { proFromTransaction } = require('./lib/appstore');
+const { createAccess, lockForecast, devOk } = require('./lib/access');
 
 const PORT = Number(process.env.PORT) || 3000;
 const OS_ID = process.env.OPENSKY_CLIENT_ID || '';
@@ -700,6 +701,13 @@ async function upcomingForecast(q) {
   });
 }
 
+// Non-subscribers get the overall rating only (see lib/access.js); their first flight is on the house.
+async function gated(o, gate) {
+  if (gate.level === 'locked' && !o.airborne) return lockForecast(o);
+  await gate.consume();
+  return { ...o, access: gate.level };
+}
+
 // ---------- many users: share answers, limit runaway use ----------
 // Identical questions asked at the same time (or within a few minutes) get one shared answer.
 const answers = new Map(); // key → { at, ttl, promise }
@@ -743,6 +751,7 @@ function readBody(req, limit = 16384) {
 // ---------- iPhone app: notifications and subscriptions ----------
 const store = createStore(config);
 const apns = createApns({ ...config.apns, bundleId: config.bundleId });
+const access = createAccess({ mode: config.paywall, secret: config.proSecret, compDevices: config.proTestDevices, store });
 const flightNorm = (v) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
 const tokenOk = (t) => typeof t === 'string' && /^[0-9a-fA-F]{32,200}$/.test(t);
 
@@ -825,6 +834,16 @@ async function appRoute(req, res, p, url) {
     if (!tokenOk(b.deviceToken)) return send(res, 400, { error: 'Missing phone.' });
     return send(res, 200, { flights: await notifier.listWatches(b.deviceToken) });
   }
+  if (p === '/api/pro-pass' && req.method === 'POST') {
+    // The app trades Apple's signed receipt for a pass the page sends with every request (as a cookie).
+    const b = await readBody(req);
+    if (!devOk(b.device)) return send(res, 400, { error: 'Missing phone ID.' });
+    const comp = config.proTestDevices.includes(b.device);
+    const sub = comp ? { pro: true, until: Date.now() + 30 * 86400000 } : proUntilFrom(b.transaction);
+    if (!sub.pro) return send(res, 200, { pro: false });
+    const until = Math.min(sub.until, Date.now() + 8 * 86400000); // re-checked with Apple at least weekly
+    return send(res, 200, { pro: true, pass: access.issuePass(b.device, until), until });
+  }
   if (p === '/api/subscription' && req.method === 'POST') {
     const b = await readBody(req);
     const sub = proUntilFrom(b.transaction);
@@ -882,6 +901,7 @@ const server = http.createServer(async (req, res) => {
     const handled = await appRoute(req, res, p, url);
     if (handled !== null) return handled;
     if (p === '/api/turbulence') {
+      if ((await access.check(req, '*')).level === 'locked') return send(res, 402, { locked: true, error: 'Pilot reports are part of Pro.' });
       const data = await getTurbulence();
       const { official: _skip, ...rest } = data; // the full 12-hour official forecast is only used for scoring
       return send(res, 200, { ...rest, error: turb.error });
@@ -889,7 +909,10 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/flight') {
       const q = (url.searchParams.get('q') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
       if (!q || q.length > 8) return send(res, 400, { error: 'Enter a flight callsign like UAL123 or a 6-character transponder code.' });
+      const gate = await access.check(req, `flt:${q}`);
+      if (gate.level === 'locked') return send(res, 402, { locked: true, error: 'Live tracking is part of Pro.' });
       const entry = await findFlight(q);
+      await gate.consume();
       const withPath = url.searchParams.get('path') === '1';
       const st = entry.state;
       const ri = await liveRouteInfo(st);
@@ -910,6 +933,7 @@ const server = http.createServer(async (req, res) => {
         refreshSec: FLIGHT_REFRESH / 1000,
         creditsRemaining: osCredits.remaining,
         authenticated: HAS_OS_AUTH,
+        access: gate.level,
       });
     }
     if (p === '/api/airport') {
@@ -918,23 +942,40 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, await getAirport(id));
     }
     if (p === '/api/pireps') {
+      if ((await access.check(req, null)).level === 'locked') return send(res, 402, { locked: true, error: 'Pilot reports are part of Pro.' });
       return send(res, 200, await getPirepFeed());
     }
     if (p === '/api/upcoming') {
       const q = (url.searchParams.get('q') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
       if (!q) return send(res, 400, { error: 'Enter a flight number, like DL173.' });
-      return send(res, 200, await shared(`up:${q}`, 2 * 60000, () => upcomingForecast(q)));
+      const gate = await access.check(req, `flt:${q}`);
+      const o = await shared(`up:${q}`, 2 * 60000, () => upcomingForecast(q));
+      return send(res, 200, await gated(o, gate));
     }
     if (p === '/api/forecast') {
       // Planned trips: the same route and time asked by many people → one shared answer for 5 minutes.
       const sp = url.searchParams;
       if (sp.get('lat') == null) {
         const key = `plan:${(sp.get('from') || '').toUpperCase()}>${(sp.get('to') || '').toUpperCase()}@${sp.get('depart') || ''}`;
-        return send(res, 200, await shared(key, 5 * 60000, () => tripForecast(sp)));
+        const gate = await access.check(req, `${key.slice(0, key.indexOf('@') + 11)}`); // same trip, same day
+        return send(res, 200, await gated(await shared(key, 5 * 60000, () => tripForecast(sp)), gate));
       }
+      const f = (sp.get('f') || sp.get('q') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      const gate = await access.check(req, f ? `flt:${f}` : null);
+      if (gate.level === 'locked') return send(res, 402, { locked: true, error: 'Live tracking is part of Pro.' });
       return send(res, 200, await tripForecast(sp));
     }
+    if (p === '/api/storms') {
+      // Thunderstorm warnings worldwide (US and international SIGMETs): the weather layer where there's no radar.
+      const data = await getTurbulence();
+      const now = Date.now();
+      const storms = (data.areas || [])
+        .filter((a) => a.kind === 'Convective SIGMET' && (a.to == null || a.to > now))
+        .map((a) => ({ poly: a.poly.map(([la, lo]) => [+la.toFixed(3), +lo.toFixed(3)]), from: a.from, to: a.to, topFt: a.topFt, region: a.region || '' }));
+      return send(res, 200, { storms, updated: data.updated || now });
+    }
     if (p === '/api/radar') {
+      if ((await access.check(req, '*')).level === 'locked') return send(res, 402, { locked: true, error: 'The rain forecast is part of Pro.' });
       return send(res, 200, await radarForecast(url.searchParams));
     }
     if (p === '/api/diagnostics') {

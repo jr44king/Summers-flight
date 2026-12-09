@@ -75,6 +75,9 @@ Set these on Render (your service → Environment). Without them the site runs a
 | Setting | What it's for |
 |---|---|
 | `MAPKIT_TOKEN` | Apple Maps: a MapKit JS token from developer.apple.com, limited to your website's address. Without it, the regular map is used. |
+| `PAYWALL` | `app` (default): in the iPhone app, people without Pro see the overall rating and how many bumpy patches, with the map blurred; their first flight shows everything. The website in a browser stays free. `all`: the website too. `off`: no limits. |
+| `PRO_SECRET` | Any long random text. Signs the Pro passes. Without it, passes reset when the server restarts (the app quietly gets a new one). |
+| `PRO_TEST_DEVICES` | Phone IDs that get Pro free (you, Summer, testers), separated by commas. The ID is in the app under Settings → Phone ID. |
 | `COMMERCIAL` = `1` | Uses only data sources that allow commercial use (needed because the app has a subscription). |
 | `APP_NAME` | The app's public name, shown on the site and in the app. |
 | `SUPPORT_EMAIL` | Shown on the Support, Privacy and Terms pages. |

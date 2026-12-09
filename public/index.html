@@ -20,7 +20,18 @@
 <!-- Full-screen map, like Apple Maps. Everything else lives on the sheet below. -->
 <div id="mapStage">
   <div id="map"></div>
+  <div class="maplock hidden" id="mapLock">
+    <div class="maplock-card">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M7 11V8a5 5 0 0 1 10 0v3M6 11h12v9H6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>
+      <b>See your flight on the map</b>
+      <span>Every bump and how strong it’ll feel, the weather you’ll fly through, and what pilots are reporting on your route right now.</span>
+      <button type="button" class="unlockbtn" data-unlock>Unlock Pro</button>
+    </div>
+  </div>
   <div class="maptools" id="mapTools">
+    <button type="button" class="mapround hidden" id="settingsBtn" aria-label="Settings">
+      <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+    </button>
     <button type="button" class="mapround" id="layersBtn" aria-label="Map layers" aria-expanded="false">
       <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M12 3 2.5 8 12 13l9.5-5L12 3zm-9.5 9L12 17l9.5-5M2.5 16 12 21l9.5-5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"/></svg>
     </button>
@@ -49,17 +60,7 @@
   <div class="grab" id="grab" aria-hidden="true"><i></i></div>
   <div class="sheet-scroll" id="sheetScroll">
 <main>
-  <header class="top">
-    <h1>{{APP_NAME}} <svg class="plane-title" viewBox="0 0 40 32" aria-label="airplane" role="img">
-      <g class="trail" stroke="#f4a3c0" stroke-width="2.2" stroke-linecap="round" fill="none">
-        <path d="M15.2 18.6L1.5 26.5"/><path d="M13.8 15.4L4.5 20.8" opacity=".7"/><path d="M17 21.8L9 26.4" opacity=".7"/>
-      </g>
-      <g transform="translate(26 12.5) rotate(60) scale(1.32) translate(-12 -12)">
-        <path fill="currentColor" d="M12 2c.7 0 1.2.8 1.2 1.8v5.4l7.3 4.3v1.9l-7.3-2.2v4.6l2.2 1.6v1.6L12 20.1 8.6 21v-1.6l2.2-1.6v-4.6l-7.3 2.2v-1.9l7.3-4.3V3.8C10.8 2.8 11.3 2 12 2z"/>
-      </g>
-    </svg></h1>
-  </header>
-  <button type="button" class="peek hidden" id="peek" aria-label="Show flight details">
+    <button type="button" class="peek hidden" id="peek" aria-label="Show flight details">
     <span class="meter" id="peekMeter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
     <b id="peekLabel">—</b>
     <span id="peekText"></span>
@@ -162,14 +163,20 @@
       <p class="meta" id="rMeta"></p>
     </div>
 
-    <div class="card accuracy">
+    <div class="card lockcard hidden" id="lockCard">
+      <b id="lockTitle">See when each bump happens</b>
+      <p id="lockText">How long each one lasts, why it happens, and the bumps on a live map.</p>
+      <button type="button" class="unlockbtn" data-unlock>Unlock Pro</button>
+    </div>
+    <p class="freenote hidden" id="freeNote">Your first flight is free, with everything Pro shows.</p>
+    <div class="card accuracy" id="accuracyCard">
       <div class="acc-top"><span>Forecast accuracy</span><span class="dots" id="accDots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><b id="accLabel">—</b></div>
       <p id="accText"></p>
       <p class="estimate hidden" id="estimateNote"></p>
     </div>
 
-    <h3 class="sect">Your flight</h3>
-    <div class="card strip-card">
+    <h3 class="sect" id="flightHead">Your flight</h3>
+    <div class="card strip-card" id="stripCard">
       <div class="strip" id="strip"></div>
       <div class="strip-labels" id="stripLabels"></div>
       <div class="colorkey" aria-label="Color key">

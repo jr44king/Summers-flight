@@ -88,6 +88,11 @@
       feedState.seen = new Set(d.reports.map((r) => r.id));
       renderFeed(fresh);
     } catch (e) {
+      if (e.locked) {
+        $('feedFresh').textContent = 'What pilots are reporting right now';
+        $('feedList').innerHTML = '<li class="empty" style="display:block">Live pilot reports are part of Pro.<br><button type="button" class="unlockbtn" data-unlock>Unlock Pro</button></li>';
+        return;
+      }
       $('feedFresh').textContent = 'Couldn’t load reports — retrying…';
       wait = 30;
     }
@@ -157,7 +162,7 @@
     const r = await fetch(url);
     let data = null;
     try { data = await r.json(); } catch { /* not JSON */ }
-    if (!r.ok) throw Object.assign(new Error((data && data.error) || 'Something went wrong. Is the server still running on your Mac?'), { status: r.status });
+    if (!r.ok) throw Object.assign(new Error((data && data.error) || 'Something went wrong. Is the server still running on your Mac?'), { status: r.status, locked: Boolean(data && data.locked) });
     return data;
   }
 
@@ -220,7 +225,8 @@
   // ---------- results ----------
   function render(o, refit) {
     state.result = o;
-    document.querySelectorAll('#results > .hidden:not(#liveBar)').forEach((el) => el.classList.remove('hidden'));
+    document.querySelectorAll('#results > .hidden:not(#liveBar):not(#lockCard):not(#freeNote)').forEach((el) => el.classList.remove('hidden'));
+    showLock(o);
     const r = o.rating;
     $('results').classList.remove('hidden');
     [...$('meter').children].forEach((el, i) => { el.style.background = i < r.score ? r.color : ''; });
@@ -255,7 +261,14 @@
         <span class="lvl">${esc(p.text)}</span>
       </li>`).join('');
 
-    if (o.segments.length) {
+    if (o.locked) {
+      // Made-up rows, blurred: the real times never reach this phone.
+      const fake = [['Light bumps', '45 min in', '10 min'], ['Moderate bumps', '2 h in', '20 min'], ['Light bumps', '3 h 10 min in', '5 min'], ['Light bumps', '4 h in', '10 min']];
+      const n = Math.min(o.bumpCount || 0, 4);
+      $('bumps').innerHTML = n
+        ? fake.slice(0, n).map((f, i) => `<li class="lockedrow"><span class="d" style="background:${i % 2 ? '#ff9500' : '#c7cf2f'}"></span><span class="t">${f[0]}</span><span class="r">${f[1]}</span><span class="lvl">${f[2]}</span><span class="s">Why it happens</span></li>`).join('')
+        : '<li class="empty" style="display:block">None expected. Enjoy the ride.</li>';
+    } else if (o.segments.length) {
       $('bumps').innerHTML = o.segments.map((s, i) => `
         <li data-i="${i}">
           <span class="d" style="background:${s.level.color}"></span>
@@ -292,11 +305,55 @@
   }
 
   // Drop a reason when a longer one already says it ("Winds changing…" inside "Fast jet-stream winds changing…").
+  // ---------- free vs Pro ----------
+  // The server decides; the page only shows what it was sent. state.pro comes from the iPhone app.
+  function showLock(o) {
+    const locked = Boolean(o && o.locked);
+    document.body.classList.toggle('is-locked', locked);
+    $('lockCard').classList.toggle('hidden', !locked);
+    $('freeNote').classList.toggle('hidden', !(o && o.access === 'free'));
+    ['accuracyCard', 'flightHead', 'stripCard'].forEach((id) => $(id).classList.toggle('hidden', locked));
+    if (locked) {
+      const n = o.bumpCount || 0;
+      $('lockTitle').textContent = n ? 'See when each bump happens' : 'See your whole flight';
+      $('lockText').textContent = n ? 'How long each one lasts, why it happens, and every bump on a live map.' : 'The map, live tracking, and alerts if anything changes.';
+    }
+    updateMapLock();
+  }
+  function updateMapLock() {
+    const o = state.result;
+    const show = o ? Boolean(o.locked) : state.pro === false;
+    $('mapLock').classList.toggle('hidden', !show);
+  }
+  function showLockedLive(L0) {
+    $('results').classList.remove('hidden');
+    document.querySelectorAll('#results > :not(#liveBar)').forEach((el) => el.classList.add('hidden'));
+    $('liveBar').classList.remove('hidden');
+    $('lbCall').textContent = L0.q; $('lbPlane').textContent = '';
+    $('lbRoute').classList.add('hidden'); $('lbChips').classList.add('hidden'); $('lbNext').classList.add('hidden');
+    $('lbFresh').textContent = 'live';
+    $('lbStatus').textContent = 'Live tracking is part of Pro.'; $('lbStatus').classList.remove('hidden');
+    $('lockTitle').textContent = 'Follow this flight live';
+    $('lockText').textContent = 'Where the plane is, the bumps ahead, and a heads-up before each one.';
+    $('lockCard').classList.remove('hidden');
+    $('mapLock').classList.remove('hidden');
+    hideError();
+  }
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('[data-unlock]')) return;
+    if (native) native.postMessage({ type: 'paywall' });
+    else location.href = '/about';
+  });
+
   const uniqueReasons = (list) => list.filter((r, i) => !list.some((o, j) => j !== i && o.length > r.length && o.toLowerCase().includes(r.toLowerCase())));
 
   // Two short lines for the top of the sheet: the bumpiest stretch, then what else is coming.
   const when = (t, live) => (t < 3 ? (live ? 'now' : 'at takeoff') : live ? `in ${dur(Math.round(t / 5) * 5 || t)}` : `${dur(Math.round(t / 5) * 5 || t)} in`);
   function shortLine(o) {
+    if (o.locked) {
+      const n = o.bumpCount || 0;
+      return n ? `${n} bumpy patch${n === 1 ? '' : 'es'} on this flight\nUnlock to see when` : 'Smooth all the way';
+    }
     const segs = (o.segments || []).filter((s) => s.level.key !== 'smooth');
     if (!segs.length) return 'Smooth all the way';
     const worst = segs.reduce((a, b) => (b.level.score > a.level.score || (b.level.score === a.level.score && b.minutes > a.minutes) ? b : a));
@@ -374,6 +431,11 @@
     routeLayer.clearLayers();
     const o = state.result;
     if (!o) return;
+    if (o.locked) { // no route line to draw: just frame the two airports under the blur
+      const pts = [o.origin, o.dest].filter((x) => x && x.lat != null).map((x) => [x.lat, x.lon]);
+      if (pts.length && refit !== false) { state.routeBounds = L.latLngBounds(pts); if (refit === true || !state.sheetMoved) sheet.to('half'); setTimeout(() => fitTo(state.routeBounds, 6), 340); }
+      return;
+    }
     const pinIcon = () => L.divIcon({ className: '', html: '<div class="ap-pin"></div>', iconSize: [14, 14], iconAnchor: [7, 7] });
     const live = o.live && state.plane;
     const elapsed = live ? (Date.now() - o.departUtc) / 60000 : 0;
@@ -457,7 +519,7 @@
     heights() {
       const H = window.innerHeight;
       const top = safeTop();
-      const headEnd = ($('peek').classList.contains('hidden') ? document.querySelector('.top') : $('peek'));
+      const headEnd = ($('peek').classList.contains('hidden') ? $('grab') : $('peek'));
       const peek = Math.min(H * 0.45, headEnd.offsetTop + headEnd.offsetHeight + 22);
       return { peek, half: Math.max(peek + 60, Math.round(H * 0.52)), full: H - top - 12 };
     },
@@ -534,8 +596,33 @@
   });
   $('peek').addEventListener('click', () => sheet.to(sheet.at === 'full' ? 'half' : 'full'));
   // Typing: open the sheet fully so the keyboard doesn't cover the fields.
-  sheetEl.addEventListener('focusin', (e) => { if (e.target.matches('input:not([type=checkbox]):not([type=range])') && !wide()) sheet.to('full'); });
-  window.addEventListener('resize', () => { sheetEl.style.height = `${sheet.heights().full}px`; sheet.to(sheet.at); map.invalidateSize(); });
+  sheetEl.addEventListener('focusin', (e) => {
+    if (!e.target.matches('input:not([type=checkbox]):not([type=range])') || wide()) return;
+    if (sheet.at !== 'full') sheet.to('full');
+    [60, 360, 700].forEach((ms) => setTimeout(revealFocused, ms)); // after the sheet and the keyboard finish moving
+  });
+
+  // Keep the box being typed in visible above the keyboard. The keyboard either shrinks the page (in the app)
+  // or covers part of it (in Safari), and iOS sometimes scrolls the whole page out from under the sheet.
+  const vv = window.visualViewport;
+  function revealFocused() {
+    const el = document.activeElement;
+    if (!el || !sheetEl.contains(el) || !el.matches('input, select, textarea')) return;
+    if (window.scrollY || document.documentElement.scrollTop || document.body.scrollTop) { window.scrollTo(0, 0); document.body.scrollTop = 0; }
+    const visibleBottom = (vv ? vv.height + vv.offsetTop : window.innerHeight) - 20;
+    const top = scroller.getBoundingClientRect().top + 12;
+    const r = (el.closest('label, .row, .route') || el).getBoundingClientRect();
+    if (r.bottom > visibleBottom) scroller.scrollTop += r.bottom - visibleBottom;
+    else if (r.top < top) scroller.scrollTop -= top - r.top;
+  }
+  function keyboardRoom() {
+    const kb = vv ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0;
+    scroller.style.paddingBottom = kb > 80 ? `${kb}px` : ''; // lets the last boxes scroll up above a covering keyboard
+    revealFocused();
+  }
+  if (vv) { vv.addEventListener('resize', keyboardRoom); vv.addEventListener('scroll', keyboardRoom); }
+  window.addEventListener('scroll', () => { if (window.scrollY) window.scrollTo(0, 0); });
+  window.addEventListener('resize', () => { sheetEl.style.height = `${sheet.heights().full}px`; sheet.to(sheet.at); map.invalidateSize(); setTimeout(revealFocused, 50); });
 
   // Fit something on the map in the part of the screen the sheet doesn't cover.
   function fitTo(bounds, maxZoom) {
@@ -587,6 +674,27 @@
   let radarLayer = null, radarTimer = null;
   map.createPane('rainFc'); map.getPane('rainFc').style.zIndex = 390; // under the route lines
   const fcLayer = L.layerGroup().addTo(map);
+  // Storm warnings worldwide: outside the US there's no free radar, so these show where the storms are.
+  const stormLayer = L.layerGroup().addTo(map);
+  const storms = { list: null, at: 0 };
+  async function drawStorms(fromMs, toMs) {
+    try {
+      if (!storms.list || Date.now() - storms.at > 10 * 60000) { storms.list = (await getJSON('/api/storms')).storms || []; storms.at = Date.now(); }
+    } catch { return; }
+    stormLayer.clearLayers();
+    if (!$('showRadar').checked) return;
+    const tz = undefined;
+    for (const s of storms.list) {
+      if (s.to != null && s.to < fromMs) continue;
+      if (s.from != null && s.from > toMs) continue;
+      // Over the US the live radar already shows storms; only draw the warnings elsewhere.
+      const c = s.poly.reduce((m, p) => [m[0] + p[0] / s.poly.length, m[1] + p[1] / s.poly.length], [0, 0]);
+      if (!forecastMode() && inUS(c[0], c[1]) && CFG.liveRadar !== 'rainviewer') continue;
+      L.polygon(s.poly, { color: '#8e44ad', weight: 1.5, dashArray: '4 4', fillColor: '#af52de', fillOpacity: 0.22, interactive: true })
+        .bindPopup(`<b>Thunderstorms</b><br>Storm warning${s.topFt ? ` · tops near ${esc(Math.round(s.topFt / 1000))},000 ft` : ''}${s.to ? `<br>Until ${esc(fmtTime(s.to, tz))}` : ''}${s.region ? `<br>${esc(s.region)}` : ''}`)
+        .addTo(stormLayer);
+    }
+  }
   const ghostLayer = L.layerGroup().addTo(map);
   const forecastMode = () => Boolean(state.result && !state.result.live && state.result.line && state.result.line.length > 1);
   const rainColor = (mm, storm) => (storm ? '#b44fd6' : mm >= 10 ? '#ef4444' : mm >= 5 ? '#f59e0b' : mm >= 2 ? '#eccc2a' : mm >= 0.5 ? '#4cc46a' : '#a7e3a1');
@@ -685,6 +793,7 @@
         if (state.result !== o || !$('showRadar').checked) return;
       }
       drawForecastRain();
+      drawStorms(o.departUtc, o.arriveUtc);
       if (!o.radar && !hrrr.layer) $('radarNote').textContent = 'Rain forecast is busy right now — switch it off and on again in a minute';
       if (!hrrr.run && o.line.every((q) => inUS(q[0], q[1]))) radarTimer = setTimeout(showRadar, 60000); // detailed radar didn't load: retry
       return;
@@ -703,12 +812,13 @@
       const group = L.layerGroup(frames).addTo(map);
       if (radarLayer) map.removeLayer(radarLayer);
       radarLayer = group;
+      drawStorms(Date.now(), Date.now() + 3600000);
       let i = frames.length - 1;
       frames[i].setOpacity(0.7);
       const chip = $('radarChip');
       chip.textContent = 'Radar · now';
       chip.classList.remove('hidden');
-      $('radarNote').textContent = 'Rain & storms, last hour · US radar';
+      $('radarNote').textContent = 'Rain & storms: live radar in the US, storm warnings worldwide';
       if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
         const step = () => {
           if (radarLayer !== group) return;
@@ -742,6 +852,7 @@
   }
   function hideRadar() {
     clearTimeout(radarTimer);
+    stormLayer.clearLayers();
     stopLoop();
     if (radarLayer) { map.removeLayer(radarLayer); radarLayer = null; }
     fcLayer.clearLayers(); ghostLayer.clearLayers(); clearHrrr();
@@ -793,6 +904,7 @@
       }
     } catch (err) {
       if (state.live !== L0) return;
+      if (err.locked) { showLockedLive(L0); return; }
       if (isBusy(err)) {
         // The weather service is busy: keep trying by itself instead of giving up.
         showError('The weather forecast is busy right now. Trying again in a minute…');
@@ -812,6 +924,10 @@
   // through window.appBridge. On the website these buttons stay hidden.
   const native = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.app;
   const following = new Set();
+  if (native) {
+    $('settingsBtn').classList.remove('hidden');
+    $('settingsBtn').onclick = () => native.postMessage({ type: 'settings' });
+  }
   function showAlertBtn() {
     if (!native || !state.live) return $('alertBtn').classList.add('hidden');
     const q = state.live.q, on = following.has(q);
@@ -835,12 +951,14 @@
       note.textContent = (r && r.message) || '';
       note.classList.toggle('hidden', !note.textContent);
     },
+    // Whether this phone has Pro (the app tells the page; the server still checks every request).
+    setPro(on) { state.pro = Boolean(on); updateMapLock(); },
     // The flights this phone already follows (sent when the page loads).
     setFollowing(list) { following.clear(); for (const q of list || []) following.add(q); showAlertBtn(); },
     // The app can open a flight directly (e.g. after tapping a notification).
     openFlight(q) { $('tabLive').click(); $('flight').value = q; $('liveForm').requestSubmit(); },
   };
-  if (native) native.postMessage({ type: 'ready' });
+  if (native) native.postMessage({ type: 'ready', settings: true });
 
   // A flight that hasn't taken off yet (needs FlightAware on the server).
   async function showUpcoming(L0) {
@@ -889,6 +1007,12 @@
     const segs = o ? (o.segments || []).filter((s) => s.level.key !== 'smooth') : [];
     if (!o || (!o.live && !state.upcoming)) { $('lbNext').classList.add('hidden'); return; }
     $('lbNext').classList.remove('hidden');
+    if (o.locked) {
+      const n = o.bumpCount || 0;
+      $('lbNextDot').style.background = n ? '#ff9500' : '#34c759';
+      $('lbNextText').textContent = n ? `${n} bumpy patch${n === 1 ? '' : 'es'} · Unlock to see when` : 'Smooth flight expected';
+      return;
+    }
     if (!segs.length) {
       $('lbNextDot').style.background = '#34c759';
       $('lbNextText').textContent = o.live ? 'Smooth for the rest of the flight' : 'Smooth flight expected';
@@ -1019,7 +1143,7 @@
         state.fcAt = Date.now(); state.fcDest = dest;
         let o;
         try {
-          o = await getJSON(`/api/forecast?lat=${f.lat}&lon=${f.lon}&alt=${f.altFt || 0}&gs=${f.gsKt || 0}&track=${f.track || 0}&vs=${f.vsFpm || 0}${dest ? '&to=' + dest : ''}&q=${encodeURIComponent(f.callsign || L0.q)}`);
+          o = await getJSON(`/api/forecast?lat=${f.lat}&lon=${f.lon}&alt=${f.altFt || 0}&gs=${f.gsKt || 0}&track=${f.track || 0}&vs=${f.vsFpm || 0}${dest ? '&to=' + dest : ''}&q=${encodeURIComponent(f.callsign || L0.q)}&f=${encodeURIComponent(L0.q)}`);
         } catch (err) {
           if (state.live !== L0) return;
           // Keep tracking the plane and try the forecast again in about a minute.
@@ -1059,13 +1183,6 @@
     else if (state.live) pollFlight(false);
     if (state.mode === 'feed') loadFeed();
   });
-
-  // Tap the plane: it zooms off and comes back around.
-  const plane = document.querySelector('.plane-title');
-  if (plane) {
-    plane.addEventListener('click', () => { plane.classList.remove('swoop'); void plane.getBoundingClientRect(); plane.classList.add('swoop'); });
-    plane.addEventListener('animationend', (e) => { if (e.animationName === 'swoop') plane.classList.remove('swoop'); });
-  }
 
   // ---------- open from a link ----------
   const qs = new URLSearchParams(location.search);
