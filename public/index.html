@@ -118,16 +118,33 @@
 
   <!-- ===== Live flight ===== -->
   <form id="liveForm" class="card form hidden" autocomplete="off" novalidate>
+    <div class="row livehead">
+      <b>Flying today?</b>
+      <p>Enter the flight number from your boarding pass or airline app to follow your plane and the bumps ahead.</p>
+    </div>
     <label class="row field">
-      <span class="cap">Flight</span>
-      <input id="flight" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="8" placeholder="DL173">
+      <span class="cap">Flight number</span>
+      <input id="flight" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="8" placeholder="e.g. DL173">
     </label>
     <label class="row field hidden" aria-hidden="true"><!-- the destination comes from the flight itself -->
       <span class="cap">Landing at</span>
       <input id="liveTo" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="4" placeholder="Optional">
     </label>
-    <button class="primary" id="liveBtn" type="submit">Track flight</button>
+    <button class="primary" id="liveBtn" type="submit">Track my flight</button>
   </form>
+
+
+  <div id="liveIntro" class="card liveintro hidden">
+    <div class="li-recent hidden" id="liRecentWrap">
+      <span class="cap">Recent</span>
+      <div class="li-chips" id="liRecent"></div>
+    </div>
+    <div class="li-row"><i class="li-ico">✈︎</i><div><b>See your flight path</b><p>Your plane’s live spot and the route ahead on the map.</p></div></div>
+    <div class="li-row"><i class="li-ico"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M4 14v-2a8 8 0 0 1 16 0v2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><rect x="3" y="13" width="4.5" height="6.5" rx="1.6" fill="currentColor"/><rect x="16.5" y="13" width="4.5" height="6.5" rx="1.6" fill="currentColor"/><path d="M18.5 19.5c0 1.5-2 2.5-5 2.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12.6" cy="22" r="1.4" fill="currentColor"/></svg></i><div><b>See what pilots are reporting</b><p>Where pilots in the air near your route are feeling turbulence right now.</p></div></div>
+    <div class="li-row"><i class="li-ico">〰︎</i><div><b>Know the bumps still ahead</b><p>When they start, how strong they’ll feel, and how long they last.</p></div></div>
+    <div class="li-row"><i class="li-ico"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3a5 5 0 0 0-5 5v3.2c0 .9-.3 1.8-.9 2.5L5 15h14l-1.1-1.3a3.9 3.9 0 0 1-.9-2.5V8a5 5 0 0 0-5-5zm-2 14a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></i><div><b>Get a heads-up</b><p>A notification before bumpy air, so you can buckle up.</p></div></div>
+    <p class="li-tip">The flight number is the airline code plus a few digits, like <b>DL173</b> (Delta) or <b>BA117</b> (British Airways).</p>
+  </div>
 
   <div id="error" class="error hidden" role="alert"></div>
 
@@ -193,7 +210,7 @@
     <p class="pathnote" id="pathNote"></p>
 
   </section>
-  <footer class="signature">{{APP_NAME}} · by Justin Roberts<span class="legal hidden" id="legalLinks"><a href="/about">About</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></span></footer>
+  <footer class="signature"><span class="legal hidden" id="legalLinks"><a href="/about">About</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></span></footer>
 </main>
   </div>
 </section>

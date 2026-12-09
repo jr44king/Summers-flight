@@ -53,15 +53,32 @@
     $('liveForm').classList.toggle('hidden', mode !== 'live');
     $('feed').classList.toggle('hidden', mode !== 'feed');
     hideError();
-    if (mode === 'feed') { $('results').classList.add('hidden'); loadFeed(); return; }
+    if (mode === 'feed') { $('results').classList.add('hidden'); updateLiveIntro(); loadFeed(); return; }
     clearTimeout(feedState.timer);
-    if (prev === 'feed' && state.result && (mode === 'plan' ? !state.result.live : state.live)) { $('results').classList.remove('hidden'); return; }
+    if (prev === 'feed' && state.result && (mode === 'plan' ? !state.result.live : state.live)) { $('results').classList.remove('hidden'); updateLiveIntro(); return; }
     if (mode === 'plan') stopLive(true);
     $('results').classList.add('hidden');
+    updateLiveIntro();
   }
   $('tabPlan').onclick = () => setMode('plan');
   $('tabLive').onclick = () => setMode('live');
   $('tabFeed').onclick = () => setMode('feed');
+
+  // Live flight: show what you get (and recent flights) until a flight is on screen.
+  function updateLiveIntro() {
+    const show = state.mode === 'live' && $('results').classList.contains('hidden');
+    $('liveIntro').classList.toggle('hidden', !show);
+    if (!show) return;
+    const recent = store.get('recentFlights') || [];
+    $('liRecentWrap').classList.toggle('hidden', !recent.length);
+    $('liRecent').innerHTML = '';
+    recent.forEach((q) => {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = q;
+      b.onclick = () => { $('flight').value = q; $('liveForm').requestSubmit(); };
+      $('liRecent').appendChild(b);
+    });
+  }
+  new MutationObserver(updateLiveIntro).observe($('results'), { attributes: true, attributeFilter: ['class'] });
 
   // ---------- live pilot-report feed ----------
   const feedState = { data: null, timer: null, seen: null, filter: store.get('feedFilter') || 'bumpy', open: new Set() };
@@ -579,8 +596,8 @@
   };
   sheetEl.style.height = `${sheet.heights().full}px`;
   sheet.to('half');
-  // Opening view: the lower 48 states, framed in the part of the map above the panel.
-  const US_BOUNDS = [[24.5, -124.8], [49.2, -66.9]];
+  // Opening view: North America with the U.S. in the middle, framed in the part of the map above the panel.
+  const US_BOUNDS = [[17, -127], [57, -64]];
   // Wait until the panel has finished sliding into place (and again shortly after, once the map is fully
   // sized), unless a flight is showing or the person has already moved the map.
   let mapTouched = false;
@@ -936,6 +953,7 @@
     document.activeElement && document.activeElement.blur();
     stopLive(true);
     store.set('live', { flight: q, to });
+    store.set('recentFlights', [q, ...(store.get('recentFlights') || []).filter((x) => x !== q)].slice(0, 4));
     state.live = { q, to };
     showAlertBtn(); $('alertNote').classList.add('hidden');
     haptic('medium');

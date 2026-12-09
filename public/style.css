@@ -405,3 +405,18 @@ button:active, .peek:active, .mapround:active, .swap:active { transform: scale(.
 .primary:active, .unlockbtn:active, .alertbtn:active { transform: scale(.97); }
 .segmented button:active { transform: scale(.97); }
 #bumps li[data-i]:active, #feedList li:active { background: rgba(255,255,255,.35); }
+
+/* Live flight: what you get, shown before a flight is tracked */
+.liveintro { padding: 16px 18px 14px; }
+.li-recent { margin-bottom: 12px; }
+.li-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.li-chips button { border: 0; padding: 8px 14px; border-radius: 999px; font: 600 15px var(--font); color: var(--blue); background: var(--fill); }
+.li-row { display: flex; gap: 12px; align-items: flex-start; padding: 10px 0; border-top: .5px solid var(--sep); }
+.li-recent + .li-row, .liveintro > .li-row:first-child { border-top: 0; }
+.li-ico { flex: none; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; font-style: normal; font-size: 17px; color: var(--blue); background: var(--fill); }
+.li-row b { font-size: 16px; }
+.li-row p { margin: 2px 0 0; font-size: 14px; color: var(--muted); line-height: 1.35; }
+.li-tip { margin: 10px 0 0; font-size: 13px; color: var(--muted); line-height: 1.4; }
+.livehead { display: block; padding-bottom: 4px; }
+.livehead b { display: block; font-size: 19px; }
+.livehead p { margin: 4px 0 0; font-size: 15px; color: var(--muted); line-height: 1.35; }
