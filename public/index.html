@@ -3,22 +3,54 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Summer’s Flight</title>
+<title>{{APP_NAME}}</title>
 <meta name="description" content="How bumpy will my flight be? A turbulence forecast for your trip.">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Summer’s Flight">
+<meta name="apple-mobile-web-app-title" content="{{APP_NAME}}">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#fdeef3">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="manifest" href="manifest.json">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="stylesheet" href="style.css">
+<script>window.APP_CONFIG = {{CONFIG_JSON}};</script>
 </head>
-<body>
+<body class="maplayout">
+<!-- Full-screen map, like Apple Maps. Everything else lives on the sheet below. -->
+<div id="mapStage">
+  <div id="map"></div>
+  <div class="maptools" id="mapTools">
+    <button type="button" class="mapround" id="layersBtn" aria-label="Map layers" aria-expanded="false">
+      <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M12 3 2.5 8 12 13l9.5-5L12 3zm-9.5 9L12 17l9.5-5M2.5 16 12 21l9.5-5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"/></svg>
+    </button>
+    <button type="button" class="mapround" id="fitBtn" aria-label="Show the whole route">
+      <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+  </div>
+  <div class="layerpanel hidden" id="layerPanel" role="dialog" aria-label="Map layers">
+    <label class="row switchrow">
+      <span class="sw-label">Weather radar<small id="radarNote">Rain &amp; storms, last 2 hours</small></span>
+      <input type="checkbox" class="switch" id="showRadar">
+    </label>
+    <label class="row switchrow">
+      <span class="sw-label">Pilot reports &amp; warnings<small>Bumps pilots reported in the last 3 hours</small></span>
+      <input type="checkbox" class="switch" id="showReports">
+    </label>
+  </div>
+  <div class="radarchip hidden" id="radarChip" aria-live="off">Radar · now</div>
+  <div class="timebar hidden" id="radarTimeRow">
+    <span id="radarTimeLabel">Takeoff</span>
+    <input type="range" id="radarTime" min="0" max="300" step="5" value="0" aria-label="Time during the flight">
+  </div>
+</div>
+
+<section id="sheet" aria-label="Flight details">
+  <div class="grab" id="grab" aria-hidden="true"><i></i></div>
+  <div class="sheet-scroll" id="sheetScroll">
 <main>
   <header class="top">
-    <h1>Summer’s Flight <svg class="plane-title" viewBox="0 0 40 32" aria-label="airplane" role="img">
+    <h1>{{APP_NAME}} <svg class="plane-title" viewBox="0 0 40 32" aria-label="airplane" role="img">
       <g class="trail" stroke="#f4a3c0" stroke-width="2.2" stroke-linecap="round" fill="none">
         <path d="M15.2 18.6L1.5 26.5"/><path d="M13.8 15.4L4.5 20.8" opacity=".7"/><path d="M17 21.8L9 26.4" opacity=".7"/>
       </g>
@@ -26,8 +58,12 @@
         <path fill="currentColor" d="M12 2c.7 0 1.2.8 1.2 1.8v5.4l7.3 4.3v1.9l-7.3-2.2v4.6l2.2 1.6v1.6L12 20.1 8.6 21v-1.6l2.2-1.6v-4.6l-7.3 2.2v-1.9l7.3-4.3V3.8C10.8 2.8 11.3 2 12 2z"/>
       </g>
     </svg></h1>
-    <p>How bumpy will your flight be?</p>
   </header>
+  <button type="button" class="peek hidden" id="peek" aria-label="Show flight details">
+    <span class="meter" id="peekMeter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+    <b id="peekLabel">—</b>
+    <span id="peekText"></span>
+  </button>
 
   <div class="segmented" role="tablist">
     <button role="tab" id="tabPlan" aria-selected="true">Plan a trip</button>
@@ -50,7 +86,6 @@
       <button role="tab" data-f="trip" aria-selected="false">Near my trip</button>
     </div>
     <ul class="card list feedlist" id="feedList"></ul>
-    <p class="hint feedhint">What pilots in the air are feeling right now, from the last 3 hours. Tap a report to see the pilot’s exact message. Updates every minute.</p>
   </section>
 
   <!-- ===== Plan a trip ===== -->
@@ -77,7 +112,6 @@
         <input type="time" id="time" aria-label="Departure time">
       </div>
     </div>
-    <p class="hint">Local time at the departure airport, as on your ticket.</p>
     <button class="primary" id="planBtn" type="submit">Check my flight</button>
   </form>
 
@@ -85,13 +119,12 @@
   <form id="liveForm" class="card form hidden" autocomplete="off" novalidate>
     <label class="row field">
       <span class="cap">Flight</span>
-      <input id="flight" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="8" placeholder="UAL123">
+      <input id="flight" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="8" placeholder="DL173">
     </label>
     <label class="row field">
       <span class="cap">Landing at</span>
-      <input id="liveTo" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="4" placeholder="JFK (optional)">
+      <input id="liveTo" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="4" placeholder="Optional">
     </label>
-    <p class="hint">Works for flights in the air, or up to 2 days before takeoff. Use the flight number, like DL173 or UA123.</p>
     <button class="primary" id="liveBtn" type="submit">Track flight</button>
   </form>
 
@@ -100,15 +133,25 @@
   <!-- ===== Results ===== -->
   <section id="results" class="hidden" aria-live="polite">
     <div class="card livebar hidden" id="liveBar">
-      <div class="lb-top"><b id="lbCall">—</b><span class="pill"><i class="dot"></i><span id="lbFresh">live</span></span></div>
-      <p class="lb-sub" id="lbPlane"></p>
-      <div class="lb-route hidden" id="lbRoute">
-        <div><b id="lbFrom">—</b><span id="lbFromName"></span></div>
-        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 2c.7 0 1.2.8 1.2 1.8v5.4l7.3 4.3v1.9l-7.3-2.2v4.6l2.2 1.6v1.6L12 20.1 8.6 21v-1.6l2.2-1.6v-4.6l-7.3 2.2v-1.9l7.3-4.3V3.8C10.8 2.8 11.3 2 12 2z" fill="currentColor" transform="rotate(90 12 12)"/></svg>
-        <div class="to"><b id="lbTo">—</b><span id="lbToName"></span></div>
+      <div class="lb-top">
+        <div class="lb-id"><b id="lbCall">—</b><span id="lbPlane"></span></div>
+        <span class="pill"><i class="dot"></i><span id="lbFresh">live</span></span>
       </div>
-      <p id="lbStatus">—</p>
-      <button type="button" class="link" id="stopBtn">Stop tracking</button>
+      <div class="lb-route hidden" id="lbRoute">
+        <div class="lb-ap"><b id="lbFrom">—</b><span id="lbFromName"></span></div>
+        <div class="lb-ap to"><b id="lbTo">—</b><span id="lbToName"></span></div>
+        <div class="lb-track" aria-hidden="true">
+          <div class="lb-fill" id="lbFill"></div>
+          <svg class="lb-plane" id="lbPlaneIco" viewBox="0 0 24 24" width="22" height="22"><path d="M12 2c.7 0 1.2.8 1.2 1.8v5.4l7.3 4.3v1.9l-7.3-2.2v4.6l2.2 1.6v1.6L12 20.1 8.6 21v-1.6l2.2-1.6v-4.6l-7.3 2.2v-1.9l7.3-4.3V3.8C10.8 2.8 11.3 2 12 2z" fill="currentColor" transform="rotate(90 12 12)"/></svg>
+        </div>
+        <div class="lb-times"><span id="lbLeft"></span><span id="lbLands"></span></div>
+      </div>
+      <p class="lb-status" id="lbStatus">—</p>
+      <div class="lb-chips hidden" id="lbChips"></div>
+      <div class="lb-next hidden" id="lbNext"><i id="lbNextDot"></i><span id="lbNextText"></span></div>
+      <button type="button" class="alertbtn hidden" id="alertBtn"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M12 3a5 5 0 0 0-5 5v3.2c0 .9-.3 1.8-.9 2.5L5 15h14l-1.1-1.3a3.9 3.9 0 0 1-.9-2.5V8a5 5 0 0 0-5-5zm-2 14a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="alertLabel">Alert me about bumps</span></button>
+      <p class="alertnote hidden" id="alertNote"></p>
+      <button type="button" class="link stoplink" id="stopBtn">Stop tracking</button>
     </div>
 
     <div class="card rating">
@@ -125,7 +168,7 @@
       <p class="estimate hidden" id="estimateNote"></p>
     </div>
 
-    <h3 class="sect">Your flight, start to finish</h3>
+    <h3 class="sect">Your flight</h3>
     <div class="card strip-card">
       <div class="strip" id="strip"></div>
       <div class="strip-labels" id="stripLabels"></div>
@@ -136,36 +179,45 @@
     </div>
 
     <div id="bumpsWrap">
-      <h3 class="sect">When to expect bumps</h3>
+      <h3 class="sect">Bumps</h3>
       <ul class="card list" id="bumps"></ul>
     </div>
 
-    <h3 class="sect">Route</h3>
-    <div class="card mapcard">
-      <div id="mapWrap" class="mapwrap">
-        <div id="map"></div>
-        <button type="button" class="mapbtn" id="mapBtn">Expand</button>
-      </div>
-      <p class="pathnote" id="pathNote"></p>
-      <label class="row switchrow">
-        <span class="sw-label">Weather radar<small id="radarNote">Rain &amp; storms, last 2 hours</small></span>
-        <input type="checkbox" class="switch" id="showRadar">
-      </label>
-      <div class="row timerow hidden" id="radarTimeRow">
-        <input type="range" id="radarTime" min="0" max="300" step="5" value="0" aria-label="Time during the flight">
-        <span id="radarTimeLabel">Takeoff</span>
-      </div>
-      <label class="row switchrow">
-        <span>Show pilot reports &amp; warnings</span>
-        <input type="checkbox" class="switch" id="showReports">
-      </label>
-    </div>
+    <p class="pathnote" id="pathNote"></p>
 
   </section>
-  <footer class="signature">Justin Roberts’ Turbulence Guide</footer>
+  <footer class="signature">Justin Roberts’ Turbulence Guide<span class="legal hidden" id="legalLinks"><a href="/about">About</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></span></footer>
 </main>
+  </div>
+</section>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="app.js"></script>
+<script>
+// Apple Maps when the site has a MapKit token; otherwise (or if Apple says no) the regular map.
+(function () {
+  var cfg = window.APP_CONFIG || {}, started = false;
+  function add(src, done) { var el = document.createElement('script'); el.src = src; el.onload = done; el.onerror = done; document.body.appendChild(el); }
+  function regular() { if (started) return; started = true; add('https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js', function () { add('app.js'); }); }
+  var off = false;
+  try { off = sessionStorage.getItem('noMapKit') === '1'; } catch (e) { /* private mode */ }
+  if (!cfg.mapkitToken || off) return regular();
+  window.initMapKit = function () {
+    if (started) return;
+    if (!window.mapkit || !window.mapkit.Map) return regular();
+    started = true;
+    document.documentElement.classList.add('applemap');
+    add('mapkit-shim.js', function () { add('app.js'); });
+  };
+  var mk = document.createElement('script');
+  mk.src = 'https://cdn.apple-mapkit.com/mk/5.x.x/mapkit.core.js';
+  mk.crossOrigin = 'anonymous';
+  mk.async = true;
+  mk.setAttribute('data-callback', 'initMapKit');
+  mk.setAttribute('data-libraries', 'full-map');
+  mk.setAttribute('data-token', cfg.mapkitToken);
+  mk.onerror = regular;
+  document.head.appendChild(mk);
+  setTimeout(function () { if (!started) regular(); }, 8000);
+})();
+</script>
 </body>
 </html>

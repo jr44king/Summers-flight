@@ -1,0 +1,218 @@
+// Apple Maps (MapKit JS) behind the small part of the Leaflet API that app.js uses.
+// app.js keeps drawing routes, pins, radar and the plane the same way; this file turns those
+// calls into MapKit JS overlays, annotations and tile overlays.
+(function () {
+  'use strict';
+  const mk = window.mapkit;
+  const C = (ll) => new mk.Coordinate(+ll[0], +ll[1]);
+  const toLL = (p) => (Array.isArray(p) ? [+p[0], +p[1]] : [p.lat, p.lng != null ? p.lng : p.lon]);
+  const dash = (d) => (d ? String(d).split(/[ ,]+/).map(Number).filter((n) => n > 0) : []);
+
+  // If Apple turns the token down (wrong website, expired), fall back to the regular map for this visit.
+  mk.addEventListener('error', () => {
+    try { sessionStorage.setItem('noMapKit', '1'); } catch (e) { /* private mode */ }
+    location.reload();
+  });
+
+  // ---------- small popup for tapped route stretches, reports and warnings ----------
+  let popupEl = null, lastPoint = null;
+  function showPopup(map, html, point) {
+    if (!popupEl) {
+      popupEl = document.createElement('div');
+      popupEl.className = 'mk-popup';
+      map._el.appendChild(popupEl);
+    }
+    popupEl.innerHTML = html;
+    const r = map._el.getBoundingClientRect();
+    const p = point || lastPoint || { x: r.left + r.width / 2, y: r.top + r.height / 3 };
+    popupEl.style.left = `${Math.max(12, Math.min(r.width - 12, p.x - r.left))}px`;
+    popupEl.style.top = `${Math.max(60, p.y - r.top)}px`;
+    popupEl.classList.add('show');
+  }
+  function hidePopup() { if (popupEl) popupEl.classList.remove('show'); }
+
+  // ---------- bounds ----------
+  class Bounds {
+    constructor(points) { this.s = 90; this.n = -90; this.w = 180; this.e = -180; (points || []).forEach((p) => this.extend(p)); }
+    extend(p) {
+      if (p instanceof Bounds) { this.extend([p.s, p.w]); this.extend([p.n, p.e]); return this; }
+      const [la, lo] = toLL(p);
+      this.s = Math.min(this.s, la); this.n = Math.max(this.n, la); this.w = Math.min(this.w, lo); this.e = Math.max(this.e, lo);
+      return this;
+    }
+    pad(f) { const dl = (this.n - this.s) * f, dw = (this.e - this.w) * f; const b = new Bounds(); b.s = this.s - dl; b.n = this.n + dl; b.w = this.w - dw; b.e = this.e + dw; return b; }
+    isValid() { return this.n >= this.s && this.e >= this.w; }
+  }
+
+  // ---------- layers ----------
+  class Layer {
+    addTo(target) { if (target instanceof Group) target.addLayer(this); else this._add(target); return this; }
+    remove() { if (this._map) this._remove(); return this; }
+    bindPopup(html) { this._popup = html; return this; }
+    bindTooltip(text, opts) { this._tip = { text, opts: opts || {} }; return this; }
+  }
+
+  class Group extends Layer {
+    constructor(layers) { super(); this._layers = new Set(); (layers || []).forEach((l) => this.addLayer(l)); }
+    addLayer(l) { this._layers.add(l); if (this._map) l._add(this._map); return this; }
+    removeLayer(l) { if (this._layers.delete(l) && l._map) l._remove(); return this; }
+    hasLayer(l) { return this._layers.has(l); }
+    clearLayers() { for (const l of this._layers) if (l._map) l._remove(); this._layers.clear(); return this; }
+    _add(map) { this._map = map; for (const l of this._layers) l._add(map); }
+    _remove() { for (const l of this._layers) if (l._map) l._remove(); this._map = null; }
+  }
+
+  class Shape extends Layer {
+    constructor(make, opts) { super(); this._make = make; this._opts = opts || {}; }
+    _style() {
+      const o = this._opts;
+      return new mk.Style({
+        strokeColor: o.color || '#3388ff',
+        strokeOpacity: o.stroke === false ? 0 : (o.opacity != null ? o.opacity : 1),
+        lineWidth: o.stroke === false ? 0 : (o.weight != null ? o.weight : 3),
+        lineCap: o.lineCap || 'round', lineJoin: o.lineJoin || 'round', lineDash: dash(o.dashArray),
+        fillColor: o.fillColor || o.color || '#3388ff',
+        fillOpacity: o.fill === false ? 0 : (o.fillOpacity != null ? o.fillOpacity : 0.2),
+      });
+    }
+    _add(map) {
+      this._map = map;
+      this._ov = this._make(this._style());
+      this._ov.enabled = Boolean(this._popup);
+      this._ov._shim = this;
+      map._mk.addOverlay(this._ov);
+    }
+    _remove() { if (this._ov) this._map._mk.removeOverlay(this._ov); this._ov = null; this._map = null; }
+  }
+
+  class Tiles extends Layer {
+    constructor(url, opts) { super(); this._url = url; this._opts = opts || {}; this._opacity = this._opts.opacity != null ? this._opts.opacity : 1; }
+    _add(map) {
+      this._map = map;
+      this._ov = new mk.TileOverlay(this._url, { opacity: this._opacity, maximumZ: this._opts.maxNativeZoom || this._opts.maxZoom || 20 });
+      map._mk.addTileOverlay(this._ov);
+    }
+    _remove() { if (this._ov) this._map._mk.removeTileOverlay(this._ov); this._ov = null; this._map = null; }
+    setOpacity(v) { this._opacity = v; if (this._ov) this._ov.opacity = v; return this; }
+  }
+
+  // A marker is an annotation holding our own HTML (pins, the plane, report dots).
+  class Marker extends Layer {
+    constructor(latlng, opts) { super(); this._ll = toLL(latlng); this._opts = opts || {}; this._icon = this._opts.icon; }
+    _build() {
+      const ic = this._icon || { html: '<div class="ap-pin"></div>', iconSize: [14, 14], iconAnchor: [7, 7] };
+      const [w, h] = ic.iconSize || [12, 12];
+      const [ax, ay] = ic.iconAnchor || [w / 2, h / 2];
+      this._wrap.innerHTML = '';
+      const inner = document.createElement('div');
+      inner.className = ic.className || '';
+      inner.style.cssText = `position:absolute;left:${-ax}px;top:${-ay}px;width:${w}px;height:${h}px;`;
+      inner.innerHTML = ic.html || '';
+      this._wrap.appendChild(inner);
+      if (this._tip) {
+        const t = document.createElement('span');
+        const right = this._tip.opts.direction === 'right';
+        t.className = 'mk-tip';
+        t.textContent = this._tip.text;
+        t.style.cssText = right ? `left:${w - ax + 6}px` : `right:${ax + 6}px`;
+        this._wrap.appendChild(t);
+      }
+    }
+    _add(map) {
+      this._map = map;
+      this._wrap = document.createElement('div');
+      this._wrap.style.cssText = 'position:relative;width:0;height:0;';
+      this._build();
+      if (this._popup) {
+        this._wrap.style.pointerEvents = 'auto';
+        this._wrap.addEventListener('click', (e) => { e.stopPropagation(); showPopup(map, this._popup, { x: e.clientX, y: e.clientY }); });
+      }
+      this._ann = new mk.Annotation(C(this._ll), () => this._wrap, {
+        calloutEnabled: false, enabled: Boolean(this._popup), animates: false,
+        displayPriority: mk.Annotation.DisplayPriority.Required,
+      });
+      map._mk.addAnnotation(this._ann);
+    }
+    _remove() { if (this._ann) this._map._mk.removeAnnotation(this._ann); this._ann = null; this._map = null; }
+    setLatLng(ll) { this._ll = toLL(ll); if (this._ann) this._ann.coordinate = C(this._ll); return this; }
+    setIcon(icon) { this._icon = icon; if (this._wrap) this._build(); return this; }
+  }
+
+  // ---------- the map ----------
+  class MapAdapter {
+    constructor(id) {
+      this._el = typeof id === 'string' ? document.getElementById(id) : id;
+      this._el.classList.add('mk-host');
+      this._mk = new mk.Map(this._el, {
+        mapType: mk.Map.MapTypes.MutedStandard,
+        colorScheme: mk.Map.ColorSchemes.Light,
+        showsCompass: mk.FeatureVisibility.Hidden,
+        showsScale: mk.FeatureVisibility.Hidden,
+        showsZoomControl: false,
+        showsMapTypeControl: false,
+        showsUserLocationControl: false,
+        isRotationEnabled: false,
+        pointOfInterestFilter: mk.PointOfInterestFilter.excludingAllCategories,
+      });
+      this.attributionControl = { setPosition() {} };
+      const toggle = (prop) => ({ enable: () => { this._mk[prop] = true; }, disable: () => { this._mk[prop] = false; } });
+      this.dragging = toggle('isScrollEnabled');
+      this.touchZoom = toggle('isZoomEnabled');
+      this.doubleClickZoom = toggle('isZoomEnabled');
+      this.scrollWheelZoom = toggle('isZoomEnabled');
+      this._panes = {};
+      // Tapping a route stretch or warning area shows its popup.
+      this._el.addEventListener('pointerdown', (e) => { lastPoint = { x: e.clientX, y: e.clientY }; hidePopup(); }, true);
+      this._mk.addEventListener('select', (e) => {
+        const shim = e.overlay && e.overlay._shim;
+        if (shim && shim._popup) showPopup(this, shim._popup);
+        if (e.overlay) setTimeout(() => { this._mk.selectedOverlay = null; }, 0);
+      });
+    }
+    // Keep Apple's logo and legal link visible above the sheet.
+    setControlInsets(top, bottom) { this._mk.padding = new mk.Padding(top || 0, 0, bottom || 0, 0); }
+    setView(ll, z) { const [la, lo] = toLL(ll); const b = new Bounds([[la, lo]]); this._fit(b, { zoom: z }); return this; }
+    fitBounds(b, o) { if (!(b instanceof Bounds)) b = new Bounds(b); this._fit(b, o || {}); return this; }
+    _fit(b, o) {
+      const W = this._el.clientWidth || window.innerWidth, H = this._el.clientHeight || window.innerHeight;
+      const [pl, pt] = o.paddingTopLeft || [20, 20], [pr, pb] = o.paddingBottomRight || [20, 20];
+      const aw = Math.max(60, W - pl - pr), ah = Math.max(60, H - pt - pb);
+      const p1 = C([b.n, b.w]).toMapPoint(), p2 = C([b.s, b.e]).toMapPoint();
+      const x0 = Math.min(p1.x, p2.x), y0 = Math.min(p1.y, p2.y);
+      const w = Math.abs(p2.x - p1.x), h = Math.abs(p2.y - p1.y);
+      // map units per screen pixel: the bigger of what width and height need, but no closer than maxZoom
+      let scale = o.zoom != null ? 1 / (256 * 2 ** o.zoom) : Math.max(w / aw, h / ah);
+      const maxZ = o.maxZoom != null ? o.maxZoom : 12;
+      scale = Math.max(scale, 1 / (256 * 2 ** maxZ));
+      const cx = x0 + w / 2, cy = y0 + h / 2;
+      const rect = new mk.MapRect(cx - (pl + aw / 2) * scale, cy - (pt + ah / 2) * scale, W * scale, H * scale);
+      this._mk.setVisibleMapRectAnimated(rect, o.animate !== false);
+    }
+    invalidateSize() { return this; }
+    removeLayer(l) { if (l && l._map) l._remove(); return this; }
+    addLayer(l) { l._add(this); return this; }
+    hasLayer(l) { return Boolean(l && l._map === this); }
+    createPane(name) { this._panes[name] = { style: {} }; return this._panes[name]; }
+    getPane(name) { return this._panes[name] || this.createPane(name); }
+    on() { return this; }
+  }
+
+  window.L = {
+    isMapKit: true,
+    map: (id) => new MapAdapter(id),
+    tileLayer: (url, opts) => new Tiles(url, opts),
+    layerGroup: (layers) => new Group(layers),
+    latLngBounds: (pts) => new Bounds(pts),
+    divIcon: (o) => o,
+    marker: (ll, o) => new Marker(ll, o),
+    polyline: (lls, o) => new Shape((style) => new mk.PolylineOverlay(lls.map((p) => C(toLL(p))), { style }), o),
+    polygon: (lls, o) => new Shape((style) => new mk.PolygonOverlay(lls.map((p) => C(toLL(p))), { style }), o),
+    circle: (ll, o) => new Shape((style) => new mk.CircleOverlay(C(toLL(ll)), (o && o.radius) || 1000, { style }), o),
+    circleMarker: (ll, o) => {
+      o = o || {};
+      const r = o.radius || 5, d = r * 2;
+      const html = `<div style="width:${d}px;height:${d}px;border-radius:50%;background:${o.fillColor || o.color};opacity:${o.fillOpacity != null ? o.fillOpacity : 1};box-shadow:0 0 0 ${o.weight || 1}px ${o.color || '#fff'}"></div>`;
+      return new Marker(ll, { icon: { html, iconSize: [d, d], iconAnchor: [r, r] } });
+    },
+  };
+})();

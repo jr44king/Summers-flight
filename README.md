@@ -67,3 +67,27 @@ OPENSKY_CLIENT_ID=your-id OPENSKY_CLIENT_SECRET=your-secret node server.js
 - `lib/normalize.js`: pilot reports and warnings
 - `public/`: the iPhone web app
 - `test/`: offline tests (`node test/test.js`)
+
+## App Store mode (iPhone app with a subscription)
+
+Set these on Render (your service → Environment). Without them the site runs as a personal project, exactly as before.
+
+| Setting | What it's for |
+|---|---|
+| `MAPKIT_TOKEN` | Apple Maps: a MapKit JS token from developer.apple.com, limited to your website's address. Without it, the regular map is used. |
+| `COMMERCIAL` = `1` | Uses only data sources that allow commercial use (needed because the app has a subscription). |
+| `APP_NAME` | The app's public name, shown on the site and in the app. |
+| `SUPPORT_EMAIL` | Shown on the Support, Privacy and Terms pages. |
+| `OPEN_METEO_API_KEY` | Paid weather-forecast plan (required for commercial use). |
+| `ARCGIS_API_KEY` | Map background (free ArcGIS Location Platform account; 2M map tiles a month free). |
+| `FLIGHTAWARE_API_KEY` | Your FlightAware key, on the Standard tier for a public app. |
+| `APP_BUNDLE_ID` | The app's bundle ID from Xcode, e.g. `com.justinroberts.turbulenceguide`. |
+| `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_KEY` | Apple push-notification key (paste the whole .p8 file into `APNS_KEY`). |
+| `PRO_PRODUCT_IDS` | Subscription product IDs (default `pro.monthly,pro.yearly`). |
+| `ALLOW_SANDBOX_PURCHASES` | `1` while testing with TestFlight; set to `0` after launch. |
+| `DATA_DIR` | A Render persistent disk path (e.g. `/var/data`) so flight alerts survive restarts. |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Shared storage, only needed when running 2+ servers. |
+
+Pages for the App Store: `/privacy`, `/terms`, `/support`, `/about`. Health check: `/healthz`. Status: `/api/status`.
+
+Tests: `npm test`.

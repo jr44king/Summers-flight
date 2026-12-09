@@ -23,6 +23,11 @@ const { localToUtc, validZone } = require('./lib/time');
 const { describePlace, aircraftName, airlineName } = require('./lib/places');
 const { createFlightAware, remainingPath } = require('./lib/flightaware');
 const { forecastRadar } = require('./lib/radar');
+const { config, publicConfig } = require('./lib/config');
+const { createStore } = require('./lib/store');
+const { createApns } = require('./lib/apns');
+const { createNotifier } = require('./lib/notify');
+const { proFromTransaction } = require('./lib/appstore');
 
 const PORT = Number(process.env.PORT) || 3000;
 const OS_ID = process.env.OPENSKY_CLIENT_ID || '';
@@ -298,7 +303,7 @@ function shapeState(s) {
 }
 
 // ---------- free ADS-B networks (readsb "v2" API format) ----------
-const ADSB_SOURCES = (process.env.ADSB_SOURCES || 'https://api.adsb.lol/v2,https://api.airplanes.live/v2,https://opendata.adsb.fi/api/v2').split(',').map((s) => s.trim()).filter(Boolean);
+const ADSB_SOURCES = config.adsbSources;
 
 function shapeAdsb(a, nowMs) {
   const ground = a.alt_baro === 'ground';
@@ -371,8 +376,8 @@ async function findFlight(q) {
       state = null; // all ADS-B sources unreachable: fall through to OpenSky
     }
     if (state) return remember(entry, state);
-    if (adsbLookup.lastAnswered) {
-      // ADS-B networks answered but don't see this flight right now.
+    if (adsbLookup.lastAnswered || !config.openskyAllowed) {
+      // ADS-B networks answered but don't see this flight right now (or OpenSky isn't allowed: commercial mode).
       const err = new Error(`No live aircraft found for “${q}”. Check the flight is in the air right now, and try the airline’s 3-letter code (e.g. UAL123 instead of UA123).`);
       err.status = 404;
       throw err;
@@ -444,6 +449,7 @@ async function flightRoute(callsign, lat, lon) {
 }
 
 async function getTrackPath(icao24) {
+  if (!config.openskyAllowed) return [];
   const c = trackPaths.get(icao24);
   if (c && Date.now() - c.at < 10 * 60 * 1000) return c.path;
   try {
@@ -549,7 +555,30 @@ async function cachedWeather(points, fromMs, toMs) {
 // Ask one at a time, and when it says "busy" (429), wait and try again instead of failing.
 let meteoChain = Promise.resolve(), meteoBusyUntil = 0;
 const METEO_RETRY_MS = process.env.METEO_FAST_RETRY ? [20, 40] : [3000, 8000];
+let meteoActive = 0;
+const meteoWaiting = [];
+function meteoUrl(url) {
+  if (!config.openMeteoKey) return url;
+  const u = url.replace('https://api.open-meteo.com/', 'https://customer-api.open-meteo.com/');
+  return u + (u.includes('?') ? '&' : '?') + 'apikey=' + encodeURIComponent(config.openMeteoKey);
+}
 function meteoFetch(url, opts = {}) {
+  url = meteoUrl(url);
+  if (config.openMeteoKey) {
+    // Paid plan: up to 6 lookups at once, still retrying if it says "busy".
+    const run = async () => {
+      for (let i = 0; ; i++) {
+        try { return await fetchJSON(url, opts); } catch (e) {
+          if (e.status !== 429 || i >= METEO_RETRY_MS.length) throw e;
+          await new Promise((r) => setTimeout(r, METEO_RETRY_MS[i]));
+        }
+      }
+    };
+    return new Promise((resolve, reject) => {
+      const go = () => { meteoActive++; run().then(resolve, reject).finally(() => { meteoActive--; const n = meteoWaiting.shift(); if (n) n(); }); };
+      if (meteoActive < 6) go(); else meteoWaiting.push(go);
+    });
+  }
   const optional = opts.optional;
   const run = async () => {
     for (let i = 0; ; i++) {
@@ -671,16 +700,163 @@ async function upcomingForecast(q) {
   });
 }
 
+// ---------- many users: share answers, limit runaway use ----------
+// Identical questions asked at the same time (or within a few minutes) get one shared answer.
+const answers = new Map(); // key → { at, ttl, promise }
+function shared(key, ttlMs, fn) {
+  const hit = answers.get(key);
+  if (hit && Date.now() - hit.at < hit.ttl) return hit.promise;
+  const promise = fn();
+  answers.set(key, { at: Date.now(), ttl: ttlMs, promise });
+  promise.catch(() => answers.delete(key));
+  if (answers.size > 2000) for (const [k, v] of answers) if (Date.now() - v.at > v.ttl) answers.delete(k);
+  return promise;
+}
+
+// Per-visitor limits, so one stuck page or script can't run up the paid data plans.
+const buckets = new Map(); // ip → { general: [tokens, at], lookup: [tokens, at] }
+function clientIp(req) {
+  if (config.trustProxy && req.headers['x-forwarded-for']) return String(req.headers['x-forwarded-for']).split(',')[0].trim();
+  return req.socket.remoteAddress || 'unknown';
+}
+function allow(ip, kind, perMin) {
+  let b = buckets.get(ip);
+  if (!b) { b = {}; buckets.set(ip, b); }
+  const now = Date.now();
+  const [tokens, at] = b[kind] || [perMin, now];
+  const refilled = Math.min(perMin, tokens + ((now - at) / 60000) * perMin);
+  if (refilled < 1) { b[kind] = [refilled, now]; return false; }
+  b[kind] = [refilled - 1, now];
+  return true;
+}
+setInterval(() => { const cut = Date.now() - 10 * 60000; for (const [ip, b] of buckets) if (Object.values(b).every(([, at]) => at < cut)) buckets.delete(ip); }, 5 * 60000).unref();
+
+function readBody(req, limit = 16384) {
+  return new Promise((resolve, reject) => {
+    let size = 0; const chunks = [];
+    req.on('data', (c) => { size += c.length; if (size > limit) { reject(Object.assign(new Error('Request too large'), { status: 400 })); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => { try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}); } catch { reject(Object.assign(new Error('Bad request'), { status: 400 })); } });
+    req.on('error', reject);
+  });
+}
+
+// ---------- iPhone app: notifications and subscriptions ----------
+const store = createStore(config);
+const apns = createApns({ ...config.apns, bundleId: config.bundleId });
+const flightNorm = (v) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+const tokenOk = (t) => typeof t === 'string' && /^[0-9a-fA-F]{32,200}$/.test(t);
+
+function infoFromForecast(o, q) {
+  const up = o.upcoming || {};
+  return {
+    ident: up.identIata || up.ident || q,
+    departUtc: o.departUtc, arriveUtc: o.arriveUtc,
+    originTz: o.origin && o.origin.tz, destCode: o.dest && (o.dest.iata || o.dest.id),
+    destCity: o.dest && (o.dest.city || o.dest.name),
+    rating: o.rating ? { label: o.rating.label, headline: o.rating.headline, score: o.rating.score } : null,
+  };
+}
+async function liveInfo(q) {
+  const entry = await findFlight(q);
+  const ri = await liveRouteInfo(entry.state).catch(() => ({}));
+  const dest = ri.route && ri.route.dest;
+  return { ident: entry.state.callsign || q, seenAirborne: !entry.state.onGround, airborne: !entry.state.onGround, pos: entry.state, destCode: dest && (dest.iata || dest.id), destCity: dest && (dest.city || dest.name) };
+}
+const notifier = createNotifier({
+  store, apns,
+  deps: {
+    async lookup(q) {
+      try {
+        const o = await upcomingForecast(q);
+        if (!o.airborne) return infoFromForecast(o, q);
+      } catch (e) {
+        if (e.status !== 404 && e.status !== 400) throw e;
+      }
+      try {
+        return await liveInfo(q);
+      } catch (e) {
+        const err = new Error(`Couldn’t find flight “${q}” taking off in the next 2 days or in the air now. Check the flight number, like DL173.`);
+        err.status = 404; throw err;
+      }
+    },
+    async upcoming(q) {
+      const o = await upcomingForecast(q);
+      return o.airborne ? { seenAirborne: true } : infoFromForecast(o, q);
+    },
+    async position(q) { return (await findFlight(q)).state; },
+    async liveForecast(pos, destCode, q) {
+      const params = new URLSearchParams({ lat: pos.lat, lon: pos.lon, alt: pos.altFt || 0, gs: pos.gsKt || 0, track: pos.track || 0, vs: pos.vsFpm || 0, q });
+      if (destCode) params.set('to', destCode);
+      return tripForecast(params);
+    },
+  },
+});
+
+// The app sends the phone's App Store subscription (a receipt signed by Apple).
+function proUntilFrom(transaction) {
+  if (!transaction) return { pro: false, until: 0 };
+  const r = proFromTransaction(transaction, { bundleId: config.bundleId, productIds: config.proProductIds, allowSandbox: config.allowSandboxPurchases });
+  return { pro: r.pro, until: r.pro ? r.until : 0, reason: r.reason };
+}
+
+async function appRoute(req, res, p, url) {
+  if (p === '/api/watch' && req.method === 'POST') {
+    const b = await readBody(req);
+    const q = flightNorm(b.flight);
+    if (!tokenOk(b.deviceToken)) return send(res, 400, { error: 'Notifications aren’t set up on this phone yet.' });
+    if (!q) return send(res, 400, { error: 'Enter a flight number, like DL173.' });
+    const sub = proUntilFrom(b.transaction);
+    const { flight } = await notifier.addWatch({ token: b.deviceToken, env: b.env, q, proUntil: sub.until });
+    return send(res, 200, {
+      ok: true, pro: sub.pro, flight: { ident: flight.ident || q, departUtc: flight.departUtc || null, destCity: flight.destCity || null, airborne: Boolean(flight.airborne) },
+      message: sub.pro
+        ? `You’ll get the forecast before takeoff, a heads-up before bumpy patches, and a note when you land.`
+        : `You’ll get the forecast about 2 hours before takeoff and a note when you land.`,
+    });
+  }
+  if (p === '/api/watch' && req.method === 'DELETE') {
+    const b = await readBody(req);
+    if (!tokenOk(b.deviceToken)) return send(res, 400, { error: 'Missing phone.' });
+    await notifier.removeWatch(b.deviceToken, flightNorm(b.flight));
+    return send(res, 200, { ok: true });
+  }
+  if (p === '/api/watches' && req.method === 'POST') {
+    const b = await readBody(req);
+    if (!tokenOk(b.deviceToken)) return send(res, 400, { error: 'Missing phone.' });
+    return send(res, 200, { flights: await notifier.listWatches(b.deviceToken) });
+  }
+  if (p === '/api/subscription' && req.method === 'POST') {
+    const b = await readBody(req);
+    const sub = proUntilFrom(b.transaction);
+    if (tokenOk(b.deviceToken)) await notifier.setPro(b.deviceToken, sub.until);
+    return send(res, 200, { pro: sub.pro, until: sub.until || null });
+  }
+  return null;
+}
+
 // ---------- HTTP routes ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json' };
 
 function serveStatic(req, res, pathname) {
-  const rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).replace(/^\/+/, '');
+  const pretty = { '/': 'index.html', '/privacy': 'privacy.html', '/terms': 'terms.html', '/support': 'support.html', '/about': 'about.html' };
+  const rel = pretty[pathname] || decodeURIComponent(pathname).replace(/^\/+/, '');
   const file = path.normalize(path.join(PUBLIC_DIR, rel));
   if (!file.startsWith(PUBLIC_DIR)) { res.writeHead(403); return res.end(); }
   fs.readFile(file, (err, buf) => {
     if (err) { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('Not found'); }
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
+    const ext = path.extname(file);
+    if (ext === '.html' || ext === '.json') {
+      // Fill in the app's name, support email and settings.
+      const esc = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      const out = buf.toString('utf8')
+        .replace(/\{\{APP_NAME\}\}/g, ext === '.json' ? config.appName.replace(/"/g, '') : esc(config.appName))
+        .replace(/\{\{COMPANY\}\}/g, esc(config.companyName))
+        .replace(/\{\{SUPPORT_EMAIL\}\}/g, esc(config.supportEmail || 'the email address on our App Store page'))
+        .replace(/\{\{CONFIG_JSON\}\}/g, JSON.stringify(publicConfig()).replace(/</g, '\\u003c'));
+      res.writeHead(200, { 'Content-Type': MIME[ext], 'Cache-Control': 'no-cache' });
+      return res.end(out);
+    }
+    res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': 'public, max-age=300' });
     res.end(buf);
   });
 }
@@ -689,6 +865,16 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const p = url.pathname;
   try {
+    if (p === '/healthz') return send(res, 200, { ok: true });
+    if (p.startsWith('/api/')) {
+      const ip = clientIp(req);
+      if (!allow(ip, 'general', config.rateLimitPerMin)) return send(res, 429, { error: 'Too many requests. Try again in a minute.' }, { 'Retry-After': '30' });
+      const costly = ['/api/flight', '/api/upcoming', '/api/forecast', '/api/radar', '/api/watch'].includes(p);
+      if (costly && !allow(ip, 'lookup', config.lookupLimitPerMin)) return send(res, 429, { error: 'Too many flight lookups. Try again in a minute.' }, { 'Retry-After': '30' });
+    }
+    if (p === '/api/config') return send(res, 200, publicConfig());
+    const handled = await appRoute(req, res, p, url);
+    if (handled !== null) return handled;
     if (p === '/api/turbulence') {
       const data = await getTurbulence();
       const { official: _skip, ...rest } = data; // the full 12-hour official forecast is only used for scoring
@@ -731,10 +917,16 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/upcoming') {
       const q = (url.searchParams.get('q') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
       if (!q) return send(res, 400, { error: 'Enter a flight number, like DL173.' });
-      return send(res, 200, await upcomingForecast(q));
+      return send(res, 200, await shared(`up:${q}`, 2 * 60000, () => upcomingForecast(q)));
     }
     if (p === '/api/forecast') {
-      return send(res, 200, await tripForecast(url.searchParams));
+      // Planned trips: the same route and time asked by many people → one shared answer for 5 minutes.
+      const sp = url.searchParams;
+      if (sp.get('lat') == null) {
+        const key = `plan:${(sp.get('from') || '').toUpperCase()}>${(sp.get('to') || '').toUpperCase()}@${sp.get('depart') || ''}`;
+        return send(res, 200, await shared(key, 5 * 60000, () => tripForecast(sp)));
+      }
+      return send(res, 200, await tripForecast(sp));
     }
     if (p === '/api/radar') {
       return send(res, 200, await radarForecast(url.searchParams));
@@ -744,11 +936,12 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { flightaware: { enabled: fa.enabled, calls: fa.status.calls, lastError: fa.status.lastError, recent: fa.status.log, answerShapes: fa.status.samples } });
     }
     if (p === '/api/status') {
-      return send(res, 200, { flightaware: { enabled: fa.enabled, lastError: fa.status.lastError, calls: fa.status.calls }, flightRefreshSec: FLIGHT_REFRESH / 1000, turbRefreshSec: TURB_REFRESH / 1000, authenticated: HAS_OS_AUTH, creditsRemaining: osCredits.remaining, turbulenceUpdated: turb.at || null, turbulenceError: turb.error });
+      return send(res, 200, { commercial: config.commercial, weatherPlan: config.openMeteoKey ? 'paid' : 'free', notifications: apns.enabled ? 'on' : 'off (dry run)', storage: store.kind, flightaware: { enabled: fa.enabled, lastError: fa.status.lastError, calls: fa.status.calls }, flightRefreshSec: FLIGHT_REFRESH / 1000, turbRefreshSec: TURB_REFRESH / 1000, authenticated: HAS_OS_AUTH, creditsRemaining: osCredits.remaining, turbulenceUpdated: turb.at || null, turbulenceError: turb.error });
     }
     if (p.startsWith('/api/')) return send(res, 404, { error: 'Unknown endpoint' });
     return serveStatic(req, res, p);
   } catch (e) {
+    if (res.headersSent) return;
     const status = [400, 404, 429, 503].includes(e.status) ? e.status : 502;
     return send(res, status, { error: e.message || 'Something went wrong' });
   }
@@ -765,8 +958,14 @@ if (require.main === module) {
       console.log('');
     }
     console.log(`FlightAware real flight paths: ${fa.enabled ? 'ON' : 'off (set FLIGHTAWARE_API_KEY to turn on)'}`);
+    console.log(`Mode: ${config.commercial ? 'commercial (App Store)' : 'personal'} · weather plan: ${config.openMeteoKey ? 'paid' : 'free'} · iPhone notifications: ${apns.enabled ? 'ON' : 'dry run (set APNS_* to turn on)'} · saved sign-ups: ${store.kind}`);
+    if (config.commercial) {
+      const missing = [!config.openMeteoKey && 'OPEN_METEO_API_KEY', !config.arcgisKey && 'ARCGIS_API_KEY', !apns.enabled && 'APNS_KEY_ID/APNS_TEAM_ID/APNS_KEY/APP_BUNDLE_ID'].filter(Boolean);
+      if (missing.length) console.log(`⚠ App Store mode is missing: ${missing.join(', ')}`);
+    }
+    notifier.start();
     console.log(`Plane refresh every ${FLIGHT_REFRESH / 1000}s, turbulence every ${TURB_REFRESH / 60000} min. OpenSky account: ${HAS_OS_AUTH ? 'yes' : 'no (400 lookups/day)'}`);
   });
 }
 
-module.exports = { server, callsignCandidates, shapeState };
+module.exports = { server, callsignCandidates, shapeState, notifier, store };

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Privacy · {{APP_NAME}}</title>
+<meta name="theme-color" content="#fdeef3">
+<link rel="stylesheet" href="style.css">
+<style>
+  main.doc { max-width: 680px; padding-bottom: 40px; }
+  .doc h1 { font: 700 28px var(--round); margin: 8px 0 4px; }
+  .doc h2 { font: 700 19px var(--round); margin: 26px 0 6px; }
+  .doc p, .doc li { font-size: 16px; line-height: 1.5; }
+  .doc ul { padding-left: 20px; }
+  .doc .updated { color: var(--muted); font-size: 14px; margin-top: 0; }
+  .doc a { color: var(--blue); }
+  .doc .back { display: inline-block; margin: 6px 0 10px; font-size: 16px; text-decoration: none; }
+</style>
+</head>
+<body>
+<main class="doc">
+<a class="back" href="/">‹ {{APP_NAME}}</a>
+<h1>Privacy Policy</h1>
+<p class="updated">Last updated December 9, 2026</p>
+<p>{{APP_NAME}} shows how bumpy a flight is likely to be. We built it to collect as little as possible. There are no accounts, no ads, no tracking and no analytics, and we never sell or share your information.</p>
+
+<h2>What we use, and why</h2>
+<ul>
+  <li><b>Flights and airports you look up.</b> The airports, times or flight number you enter are sent to our server so it can work out the forecast. They aren’t linked to you and aren’t kept after the answer is sent.</li>
+  <li><b>Flight alerts (iPhone app only).</b> If you choose to follow a flight, we keep your phone’s notification address (a random code from Apple that can’t identify you), the flight number, and whether you have an active subscription. We delete this automatically a few hours after the flight lands, or when you stop following it.</li>
+  <li><b>Subscriptions.</b> Payments are handled entirely by Apple. The app sends us Apple’s signed confirmation of your subscription, which says which plan it is and when it renews. We never see your name, email address, Apple ID or payment details.</li>
+  <li><b>Your internet address.</b> Like any website, our server sees the internet address your request comes from. We use it for a few minutes to stop overuse, and don’t store it. Our hosting provider may keep standard server logs for a short time for security.</li>
+</ul>
+
+<h2>Other services the app talks to</h2>
+<p>To work out the forecast, our server asks weather and flight-tracking services about the flight. Only flight details are sent, never anything about you. These include the U.S. National Weather Service, Open-Meteo, FlightAware and adsb.lol. The map, radar images and map software load straight to your device from Esri (ArcGIS), Iowa State University and Cloudflare (cdnjs). Like any website, these services see your internet address when they send the images.</p>
+
+<h2>Location and contacts</h2>
+<p>The app doesn’t use your location, contacts, photos or any other personal data on your phone.</p>
+
+<h2>Children</h2>
+<p>The app isn’t aimed at children under 13 and doesn’t knowingly collect information from them.</p>
+
+<h2>Changes and contact</h2>
+<p>If this policy changes, we’ll update this page and its date. Questions? Email {{SUPPORT_EMAIL}}.</p>
+</main>
+</body>
+</html>

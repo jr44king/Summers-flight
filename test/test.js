@@ -3,6 +3,8 @@
 const assert = require('assert');
 process.env.FLIGHTAWARE_API_KEY = 'test-key';
 process.env.METEO_FAST_RETRY = '1';
+process.env.RATE_LIMIT_PER_MIN = '100000';
+process.env.LOOKUP_LIMIT_PER_MIN = '100000';
 const { meteo, faCalls, adsb, adsbCalls, now, PIREPS, AIRSIGMET, ISIGMET, GAIRMET, openskyCalls, gfsCalls, installMockFetch } = require('./fixtures');
 installMockFetch();
 

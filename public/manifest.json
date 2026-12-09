@@ -1,6 +1,6 @@
 {
-  "name": "Summer’s Flight",
-  "short_name": "Summer’s Flight",
+  "name": "{{APP_NAME}}",
+  "short_name": "{{APP_NAME}}",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#fdeef3",

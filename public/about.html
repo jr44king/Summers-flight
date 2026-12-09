@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>About · {{APP_NAME}}</title>
+<meta name="theme-color" content="#fdeef3">
+<link rel="stylesheet" href="style.css">
+<style>
+  main.doc { max-width: 680px; padding-bottom: 40px; }
+  .doc h1 { font: 700 28px var(--round); margin: 8px 0 4px; }
+  .doc h2 { font: 700 19px var(--round); margin: 26px 0 6px; }
+  .doc p, .doc li { font-size: 16px; line-height: 1.5; }
+  .doc ul { padding-left: 20px; }
+  .doc .updated { color: var(--muted); font-size: 14px; margin-top: 0; }
+  .doc a { color: var(--blue); }
+  .doc .back { display: inline-block; margin: 6px 0 10px; font-size: 16px; text-decoration: none; }
+</style>
+</head>
+<body>
+<main class="doc">
+<a class="back" href="/">‹ {{APP_NAME}}</a>
+<h1>About {{APP_NAME}}</h1>
+<p>{{APP_NAME}} answers one question: how bumpy will my flight be? It checks the winds at cruising height along your route, thunderstorms, live pilot reports and the National Weather Service’s official turbulence forecast, then shows when and where to expect bumps.</p>
+<p><b>For peace of mind only, not for flight decisions.</b> Turbulence can’t be predicted perfectly. Always follow your crew’s instructions.</p>
+<h2>Where the data comes from</h2>
+<ul>
+  <li>Pilot reports, warnings and official turbulence forecasts: NOAA Aviation Weather Center (U.S. government, public domain)</li>
+  <li>Weather forecast: <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> (NOAA GFS model), licensed under CC BY 4.0</li>
+  <li>Flight plans and schedules: <a href="https://www.flightaware.com" target="_blank" rel="noopener">FlightAware</a></li>
+  <li>Live plane positions: <a href="https://adsb.lol" target="_blank" rel="noopener">adsb.lol</a>, under the Open Database License (ODbL)</li>
+  <li>Radar and radar forecast: NOAA, via the <a href="https://mesonet.agron.iastate.edu" target="_blank" rel="noopener">Iowa Environmental Mesonet</a>, Iowa State University</li>
+  <li>Map: <a href="https://www.esri.com" target="_blank" rel="noopener">Esri</a>, TomTom, Garmin, © OpenStreetMap contributors</li>
+  <li>Airports: <a href="https://ourairports.com" target="_blank" rel="noopener">OurAirports</a> (public domain)</li>
+  <li>Map software: <a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a></li>
+</ul>
+<p>Justin Roberts’ Turbulence Guide</p>
+<p><a href="/privacy">Privacy Policy</a> · <a href="/terms">Terms of Use</a> · <a href="/support">Support</a></p>
+</main>
+</body>
+</html>
