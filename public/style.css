@@ -382,3 +382,6 @@ html, body.maplayout { height: 100%; overflow: hidden; overscroll-behavior: none
 .maptools { z-index: 660; }
 .layerpanel { z-index: 661; }
 .mapround.hidden + .mapround { border-top: 0; }
+
+/* Feel like an app: no double-tap zoom on the page (the map keeps its own pinch and zoom). */
+html, body { touch-action: manipulation; }

@@ -8,7 +8,9 @@ const { createStore } = require('../lib/store');
   const APP = 'Mozilla/5.0 TurbulenceGuideApp/1.0';
   const dev = 'ABCDEF01-2345-6789-ABCD-EF0123456789';
   const req = (cookie, ua = APP) => ({ headers: { 'user-agent': ua, cookie } });
-  const a = createAccess({ mode: 'app', secret: 's3cret', compDevices: ['COMPCOMP-0000-0000-0000-000000000000'], store });
+  const a = createAccess({ mode: 'app', secret: 's3cret', compDevices: ['COMPCOMP-0000-0000-0000-000000000000'], store, freeFirstFlight: true });
+  // Default: no free flight at all.
+  assert.strictEqual((await createAccess({ mode: 'app', secret: 'x', store }).check(req(`tgdev=${dev}`), 'plan:A>B@2026-12-10')).level, 'locked');
 
   // The website in a normal browser stays free in 'app' mode.
   assert.strictEqual((await a.check(req('', 'Safari'), 'plan:JFK>LAX@2026-12-10')).level, 'full');
@@ -47,7 +49,8 @@ const { createStore } = require('../lib/store');
     points: [{ t: 1, lat: 1, lon: 1 }], line: [[1, 1, '#f00', 0]], phases: [{ text: 'x' }], confidence: { label: 'Good', score: 4, text: 'y' },
   };
   const l = lockForecast(full);
-  assert.strictEqual(l.bumpCount, 2);
+  assert.strictEqual(l.bumpy, true);
+  assert.ok(!('bumpCount' in l), 'no count for free users');
   assert.strictEqual(l.rating.label, 'Moderate bumps');
   assert.ok(!('headline' in l.rating) && !('advice' in l.rating));
   assert.deepStrictEqual([l.segments.length, l.points.length, l.line.length, l.phases.length], [0, 0, 0, 0]);

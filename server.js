@@ -751,7 +751,7 @@ function readBody(req, limit = 16384) {
 // ---------- iPhone app: notifications and subscriptions ----------
 const store = createStore(config);
 const apns = createApns({ ...config.apns, bundleId: config.bundleId });
-const access = createAccess({ mode: config.paywall, secret: config.proSecret, compDevices: config.proTestDevices, store });
+const access = createAccess({ mode: config.paywall, secret: config.proSecret, compDevices: config.proTestDevices, store, freeFirstFlight: config.freeFirstFlight });
 const flightNorm = (v) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
 const tokenOk = (t) => typeof t === 'string' && /^[0-9a-fA-F]{32,200}$/.test(t);
 

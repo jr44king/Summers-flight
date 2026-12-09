@@ -8,6 +8,8 @@
     return;
   }
   const $ = (id) => document.getElementById(id);
+  // No pinch-zooming the whole page like a website (Safari ignores the page's no-zoom setting); the map still zooms.
+  ['gesturestart', 'gesturechange'].forEach((ev) => document.addEventListener(ev, (e) => { if (!e.target.closest || !e.target.closest('#map')) e.preventDefault(); }, { passive: false }));
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const store = {
     get(k) { try { return JSON.parse(localStorage.getItem('tt.' + k)); } catch { return null; } },
@@ -90,7 +92,7 @@
     } catch (e) {
       if (e.locked) {
         $('feedFresh').textContent = 'What pilots are reporting right now';
-        $('feedList').innerHTML = '<li class="empty" style="display:block">Live pilot reports are part of Pro.<br><button type="button" class="unlockbtn" data-unlock>Unlock Pro</button></li>';
+        $('feedList').innerHTML = '<li class="empty" style="display:block">Live pilot reports are part of Pro.<br><button type="button" class="unlockbtn" data-unlock>Try free for 3 days</button></li>';
         return;
       }
       $('feedFresh').textContent = 'Couldn’t load reports — retrying…';
@@ -223,8 +225,37 @@
   });
 
   // ---------- results ----------
+  // Inside the iPhone app: keep a copy of this flight on the phone, so it still shows with no Wi-Fi in the air.
+  function saveForOffline(o) {
+    const nat = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.app;
+    if (!nat || !o || o.locked || !o.departUtc || !o.arriveUtc) return;
+    const up = o.upcoming || {};
+    const ident = up.identIata || up.ident || (state.live && state.live.q) || '';
+    const from = o.origin ? code(o.origin) : '', to = o.dest ? code(o.dest) : '';
+    try {
+      nat.postMessage({
+        type: 'saveFlight',
+        flight: {
+          id: ident || `${from}-${to}-${new Date(o.departUtc).toISOString().slice(0, 10)}`,
+          ident, from, to,
+          fromCity: o.origin ? (o.origin.city || cityName(o.origin)) : '', toCity: o.dest ? (o.dest.city || cityName(o.dest)) : '',
+          departUtc: o.departUtc, arriveUtc: o.arriveUtc, live: Boolean(o.live),
+          rating: { label: o.rating.label, color: o.rating.color, score: o.rating.score },
+          bumps: (o.segments || []).filter((s) => s.level.key !== 'smooth').map((s) => ({
+            startUtc: s.startUtc || o.departUtc + s.startT * 60000,
+            minutes: Math.max(5, Math.round(s.minutes / 5) * 5),
+            level: s.level.name, color: s.level.color,
+            why: uniqueReasons(s.reasons || []).join(' · '),
+          })),
+          savedAt: Date.now(),
+        },
+      });
+    } catch { /* older app */ }
+  }
+
   function render(o, refit) {
     state.result = o;
+    saveForOffline(o);
     document.querySelectorAll('#results > .hidden:not(#liveBar):not(#lockCard):not(#freeNote)').forEach((el) => el.classList.remove('hidden'));
     showLock(o);
     const r = o.rating;
@@ -264,7 +295,7 @@
     if (o.locked) {
       // Made-up rows, blurred: the real times never reach this phone.
       const fake = [['Light bumps', '45 min in', '10 min'], ['Moderate bumps', '2 h in', '20 min'], ['Light bumps', '3 h 10 min in', '5 min'], ['Light bumps', '4 h in', '10 min']];
-      const n = Math.min(o.bumpCount || 0, 4);
+      const n = o.bumpy ? 3 : 0; // the real number isn't sent either
       $('bumps').innerHTML = n
         ? fake.slice(0, n).map((f, i) => `<li class="lockedrow"><span class="d" style="background:${i % 2 ? '#ff9500' : '#c7cf2f'}"></span><span class="t">${f[0]}</span><span class="r">${f[1]}</span><span class="lvl">${f[2]}</span><span class="s">Why it happens</span></li>`).join('')
         : '<li class="empty" style="display:block">None expected. Enjoy the ride.</li>';
@@ -314,9 +345,8 @@
     $('freeNote').classList.toggle('hidden', !(o && o.access === 'free'));
     ['accuracyCard', 'flightHead', 'stripCard'].forEach((id) => $(id).classList.toggle('hidden', locked));
     if (locked) {
-      const n = o.bumpCount || 0;
-      $('lockTitle').textContent = n ? 'See when each bump happens' : 'See your whole flight';
-      $('lockText').textContent = n ? 'How long each one lasts, why it happens, and every bump on a live map.' : 'The map, live tracking, and alerts if anything changes.';
+      $('lockTitle').textContent = o.bumpy ? 'See when the bumps hit' : 'See your whole flight';
+      $('lockText').textContent = o.bumpy ? 'When each bumpy patch starts, how long it lasts, why it happens, and every bump on a live map.' : 'The map, live tracking, and alerts if anything changes.';
     }
     updateMapLock();
   }
@@ -351,8 +381,7 @@
   const when = (t, live) => (t < 3 ? (live ? 'now' : 'at takeoff') : live ? `in ${dur(Math.round(t / 5) * 5 || t)}` : `${dur(Math.round(t / 5) * 5 || t)} in`);
   function shortLine(o) {
     if (o.locked) {
-      const n = o.bumpCount || 0;
-      return n ? `${n} bumpy patch${n === 1 ? '' : 'es'} on this flight\nUnlock to see when` : 'Smooth all the way';
+      return o.bumpy ? 'Bumps expected on this flight\nTry Pro free to see when' : 'Smooth all the way';
     }
     const segs = (o.segments || []).filter((s) => s.level.key !== 'smooth');
     if (!segs.length) return 'Smooth all the way';
@@ -1018,9 +1047,8 @@
     if (!o || (!o.live && !state.upcoming)) { $('lbNext').classList.add('hidden'); return; }
     $('lbNext').classList.remove('hidden');
     if (o.locked) {
-      const n = o.bumpCount || 0;
-      $('lbNextDot').style.background = n ? '#ff9500' : '#34c759';
-      $('lbNextText').textContent = n ? `${n} bumpy patch${n === 1 ? '' : 'es'} · Unlock to see when` : 'Smooth flight expected';
+      $('lbNextDot').style.background = o.bumpy ? '#ff9500' : '#34c759';
+      $('lbNextText').textContent = o.bumpy ? 'Bumps expected · Try Pro free to see when' : 'Smooth flight expected';
       return;
     }
     if (!segs.length) {

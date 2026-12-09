@@ -79,6 +79,7 @@ Set these on Render (your service → Environment). Without them the site runs a
 | `PAYWALL` | `app` (default): in the iPhone app, people without Pro see the overall rating and how many bumpy patches, with the map blurred; their first flight shows everything. The website in a browser stays free. `all`: the website too. `off`: no limits. |
 | `PRO_SECRET` | Any long random text. Signs the Pro passes. Without it, passes reset when the server restarts (the app quietly gets a new one). |
 | `PRO_TEST_DEVICES` | Phone IDs that get Pro free (you, Summer, testers), separated by commas. The ID is in the app under Settings → Phone ID. |
+| `FREE_FIRST_FLIGHT` | `1` gives each phone its first flight with everything. Off by default: people start Pro's 3-day free trial instead (set the trial up in App Store Connect). |
 | `COMMERCIAL` = `1` | Uses only data sources that allow commercial use (needed because the app has a subscription). |
 | `APP_NAME` | The app's public name, shown on the site and in the app. |
 | `SUPPORT_EMAIL` | Shown on the Support, Privacy and Terms pages. |
