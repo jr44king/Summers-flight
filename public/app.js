@@ -572,6 +572,9 @@
   };
   sheetEl.style.height = `${sheet.heights().full}px`;
   sheet.to('half');
+  // Opening view: the lower 48 states, framed in the part of the map above the panel.
+  const US_BOUNDS = [[24.5, -124.8], [49.2, -66.9]];
+  setTimeout(() => { if (!state.routeBounds) fitTo(L.latLngBounds(US_BOUNDS), 5); }, 60);
 
   // Dragging: the grabber always drags; the content drags too unless it's open full and scrolled down.
   let drag = null;
@@ -660,7 +663,7 @@
     const topPad = 64 + safeTop();
     map.fitBounds(bounds, { maxZoom, paddingTopLeft: [side, topPad], paddingBottomRight: [56, sheet.visible() + 24] });
   }
-  $('fitBtn').onclick = () => { if (state.routeBounds) fitTo(state.routeBounds, 8); else map.setView([39, -97], 3); };
+  $('fitBtn').onclick = () => { fitTo(state.routeBounds || L.latLngBounds(US_BOUNDS), state.routeBounds ? 8 : 5); };
 
   // Map layers (radar, pilot reports) in a small panel, like Apple Maps.
   $('layersBtn').onclick = (e) => {

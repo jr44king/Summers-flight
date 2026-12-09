@@ -385,3 +385,6 @@ html, body.maplayout { height: 100%; overflow: hidden; overscroll-behavior: none
 
 /* Feel like an app: no double-tap zoom on the page (the map keeps its own pinch and zoom). */
 html, body { touch-action: manipulation; }
+/* iPhone date/time boxes have a wide built-in size; keep them inside the card. */
+#sheet .when .pickers { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
+.when input[type="date"], .when input[type="time"] { -webkit-appearance: none; appearance: none; box-sizing: border-box; max-width: 100%; display: block; }
