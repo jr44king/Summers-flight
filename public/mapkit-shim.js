@@ -140,12 +140,18 @@
 
   // ---------- the map ----------
   class MapAdapter {
+    static scheme() {
+      const style = (window.APP_CONFIG || {}).mapStyle || 'dark';
+      const dark = style === 'dark' || (style === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.classList.toggle('darkmap', dark);
+      return dark ? mk.Map.ColorSchemes.Dark : mk.Map.ColorSchemes.Light;
+    }
     constructor(id) {
       this._el = typeof id === 'string' ? document.getElementById(id) : id;
       this._el.classList.add('mk-host');
       this._mk = new mk.Map(this._el, {
         mapType: mk.Map.MapTypes.MutedStandard,
-        colorScheme: mk.Map.ColorSchemes.Light,
+        colorScheme: MapAdapter.scheme(),
         showsCompass: mk.FeatureVisibility.Hidden,
         showsScale: mk.FeatureVisibility.Hidden,
         showsZoomControl: false,
@@ -154,6 +160,10 @@
         isRotationEnabled: false,
         pointOfInterestFilter: mk.PointOfInterestFilter.excludingAllCategories,
       });
+      // 'dark' (default), 'light', or 'auto' (follows the phone's Dark Mode), set by MAP_STYLE on the server.
+      if ((window.APP_CONFIG || {}).mapStyle === 'auto' && window.matchMedia) {
+        window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { this._mk.colorScheme = MapAdapter.scheme(); });
+      }
       this.attributionControl = { setPosition() {} };
       const toggle = (prop) => ({ enable: () => { this._mk[prop] = true; }, disable: () => { this._mk[prop] = false; } });
       this.dragging = toggle('isScrollEnabled');
@@ -174,8 +184,14 @@
     setView(ll, z) { const [la, lo] = toLL(ll); const b = new Bounds([[la, lo]]); this._fit(b, { zoom: z }); return this; }
     fitBounds(b, o) { if (!(b instanceof Bounds)) b = new Bounds(b); this._fit(b, o || {}); return this; }
     _fit(b, o) {
-      const W = this._el.clientWidth || window.innerWidth, H = this._el.clientHeight || window.innerHeight;
-      const [pl, pt] = o.paddingTopLeft || [20, 20], [pr, pb] = o.paddingBottomRight || [20, 20];
+      // MapKit fits the rect inside its own padding (kept clear of the sheet for Apple's logo), so work
+      // inside that area: otherwise the sheet is counted twice and the route ends up tiny and far away.
+      const mp = this._mk.padding || { top: 0, bottom: 0, left: 0, right: 0 };
+      const W = (this._el.clientWidth || window.innerWidth) - (mp.left || 0) - (mp.right || 0);
+      const H = (this._el.clientHeight || window.innerHeight) - (mp.top || 0) - (mp.bottom || 0);
+      let [pl, pt] = o.paddingTopLeft || [20, 20], [pr, pb] = o.paddingBottomRight || [20, 20];
+      pl = Math.max(12, pl - (mp.left || 0)); pr = Math.max(12, pr - (mp.right || 0));
+      pt = Math.max(12, pt - (mp.top || 0)); pb = Math.max(12, pb - (mp.bottom || 0));
       const aw = Math.max(60, W - pl - pr), ah = Math.max(60, H - pt - pb);
       const p1 = C([b.n, b.w]).toMapPoint(), p2 = C([b.s, b.e]).toMapPoint();
       const x0 = Math.min(p1.x, p2.x), y0 = Math.min(p1.y, p2.y);
