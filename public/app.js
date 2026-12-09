@@ -187,7 +187,7 @@
     const max = new Date(Date.now() + 15 * 86400000);
     $('date').max = `${max.getFullYear()}-${pad(max.getMonth() + 1)}-${pad(max.getDate())}`;
     $('flight').value = (store.get('live') || {}).flight || '';
-    $('liveTo').value = (store.get('live') || {}).to || '';
+    $('liveTo').value = ''; // no longer asked: the destination comes from the flight
   })();
   ['from', 'to', 'flight', 'liveTo'].forEach((id) => $(id).addEventListener('input', (e) => {
     const v = cleanCode(e.target.value); if (v !== e.target.value) e.target.value = v;
@@ -574,7 +574,11 @@
   sheet.to('half');
   // Opening view: the lower 48 states, framed in the part of the map above the panel.
   const US_BOUNDS = [[24.5, -124.8], [49.2, -66.9]];
-  setTimeout(() => { if (!state.routeBounds) fitTo(L.latLngBounds(US_BOUNDS), 5); }, 60);
+  // Wait until the panel has finished sliding into place (and again shortly after, once the map is fully
+  // sized), unless a flight is showing or the person has already moved the map.
+  let mapTouched = false;
+  ['touchstart', 'mousedown', 'wheel'].forEach((ev) => $('map').addEventListener(ev, () => { mapTouched = true; }, { passive: true, once: true }));
+  [450, 1200].forEach((ms) => setTimeout(() => { if (!state.routeBounds && !mapTouched) fitTo(L.latLngBounds(US_BOUNDS), 5); }, ms));
 
   // Dragging: the grabber always drags; the content drags too unless it's open full and scrolled down.
   let drag = null;

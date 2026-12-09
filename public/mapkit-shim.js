@@ -164,6 +164,7 @@
       if ((window.APP_CONFIG || {}).mapStyle === 'auto' && window.matchMedia) {
         window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { this._mk.colorScheme = MapAdapter.scheme(); });
       }
+      this._gestures();
       this.attributionControl = { setPosition() {} };
       const toggle = (prop) => ({ enable: () => { this._mk[prop] = true; }, disable: () => { this._mk[prop] = false; } });
       this.dragging = toggle('isScrollEnabled');
@@ -180,6 +181,69 @@
       });
     }
     // Keep Apple's logo and legal link visible above the sheet.
+    // Apple Maps touch gestures: double-tap zooms in where you tap, a two-finger tap zooms out, and
+    // double-tap-and-hold then sliding one finger down (in) or up (out) zooms smoothly.
+    _gestures() {
+      const el = this._el, m = this._mk;
+      let lastTap = 0, lastX = 0, lastY = 0, tap = null, drag = null, two = null;
+      const now = () => Date.now();
+      // Zoom by resizing the visible area around a point in one step (MapKit drops one of two changes
+      // made together, and setting a smaller region doesn't zoom). The point stays under the finger.
+      const scaled = (r, p, f) => new mk.MapRect(p.x - (p.x - r.origin.x) / f, p.y - (p.y - r.origin.y) / f, r.size.width / f, r.size.height / f);
+      const pointAt = (pageX, pageY) => {
+        try { return m.convertPointOnPageToCoordinate(new DOMPoint(pageX, pageY)).toMapPoint(); } catch (e) { return null; }
+      };
+      const middle = (r) => ({ x: r.origin.x + r.size.width / 2, y: r.origin.y + r.size.height / 2 });
+      const zoomAt = (pageX, pageY, f) => {
+        const r = m.visibleMapRect;
+        if (r.size.width / f > 1.2 || r.size.width / f < 1e-6) return; // whole world / closest zoom
+        m.setVisibleMapRectAnimated(scaled(r, pointAt(pageX, pageY) || middle(r), f), true);
+      };
+      const stop = (e) => { if (e.cancelable) e.preventDefault(); e.stopPropagation(); };
+      el.addEventListener('touchstart', (e) => {
+        const t = e.touches[0];
+        if (e.touches.length === 2) { two = { t: now(), moved: false }; drag = null; tap = null; return; }
+        if (e.touches.length !== 1) return;
+        if (now() - lastTap < 320 && Math.hypot(t.pageX - lastX, t.pageY - lastY) < 40) {
+          drag = { x: t.pageX, y: t.pageY, rect: m.visibleMapRect, anchor: pointAt(t.pageX, t.pageY), moved: false };
+          stop(e);
+          return;
+        }
+        tap = { x: t.pageX, y: t.pageY, t: now() };
+      }, { capture: true, passive: false });
+      el.addEventListener('touchmove', (e) => {
+        if (two) two.moved = true;
+        const t = e.touches[0];
+        if (tap && t && Math.hypot(t.pageX - tap.x, t.pageY - tap.y) > 10) tap = null;
+        if (!drag || !t) return;
+        const dy = t.pageY - drag.y;
+        if (Math.abs(dy) > 6) drag.moved = true;
+        if (drag.moved) { // finger down = closer, up = farther, around the spot you tapped
+          const f = Math.exp(dy / 110);
+          if (drag.rect.size.width / f < 1.2 && drag.rect.size.width / f > 1e-6) m.setVisibleMapRectAnimated(scaled(drag.rect, drag.anchor || middle(drag.rect), f), false);
+        }
+        stop(e);
+      }, { capture: true, passive: false });
+      el.addEventListener('touchend', (e) => {
+        if (two && e.touches.length === 0) {
+          if (!two.moved && now() - two.t < 300) { const r = m.visibleMapRect; if (r.size.width * 2 < 1.2) m.setVisibleMapRectAnimated(scaled(r, middle(r), 0.5), true); }
+          two = null;
+          return;
+        }
+        if (drag) {
+          if (!drag.moved) zoomAt(drag.x, drag.y, 2);
+          drag = null; lastTap = 0;
+          stop(e);
+          return;
+        }
+        if (tap && now() - tap.t < 250) { lastTap = now(); lastX = tap.x; lastY = tap.y; } else lastTap = 0;
+        tap = null;
+      }, { capture: true, passive: false });
+      el.addEventListener('touchcancel', () => { drag = null; two = null; tap = null; }, { capture: true });
+      // With a mouse or trackpad (the website on a computer): double-click zooms in.
+      el.addEventListener('dblclick', (e) => { zoomAt(e.pageX, e.pageY, 2); stop(e); }, { capture: true });
+    }
+
     setControlInsets(top, bottom) { this._mk.padding = new mk.Padding(top || 0, 0, bottom || 0, 0); }
     setView(ll, z) { const [la, lo] = toLL(ll); const b = new Bounds([[la, lo]]); this._fit(b, { zoom: z }); return this; }
     fitBounds(b, o) { if (!(b instanceof Bounds)) b = new Bounds(b); this._fit(b, o || {}); return this; }

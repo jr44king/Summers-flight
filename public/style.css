@@ -392,3 +392,5 @@ html, body { touch-action: manipulation; }
    Typing boxes still work normally. */
 html, body, body * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+/* Apple's map sets its own styles; make sure a long press on it never brings up the text magnifier. */
+#mapStage, #mapStage * { -webkit-user-select: none !important; user-select: none !important; -webkit-touch-callout: none !important; }
