@@ -1,5 +1,12 @@
 (function () {
   'use strict';
+  // An old copy of the page is still saved on this phone: reload once to get the new one.
+  if (!document.getElementById('sheet')) {
+    let again = false;
+    try { again = sessionStorage.getItem('reloadedForNew') !== '1'; sessionStorage.setItem('reloadedForNew', '1'); } catch { /* private mode */ }
+    if (again) location.reload();
+    return;
+  }
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const store = {
@@ -293,7 +300,7 @@
     const segs = (o.segments || []).filter((s) => s.level.key !== 'smooth');
     if (!segs.length) return 'Smooth all the way';
     const worst = segs.reduce((a, b) => (b.level.score > a.level.score || (b.level.score === a.level.score && b.minutes > a.minutes) ? b : a));
-    const main = `${worst.level.name} ${when(worst.startT, o.live)} · ${dur(Math.max(5, Math.round(worst.minutes / 5) * 5))}`;
+    const main = `Biggest bumps ${when(worst.startT, o.live)} · ${dur(Math.max(5, Math.round(worst.minutes / 5) * 5))}`;
     const others = segs.filter((s) => s !== worst);
     if (!others.length) return `${main}\nThe rest looks smooth`;
     const order = ['severe', 'strong', 'moderate', 'light'];
@@ -302,7 +309,7 @@
     const list = kinds.length > 1 ? `${kinds.slice(0, -1).join(', ')} & ${kinds[kinds.length - 1]}` : kinds[0];
     const first = others.reduce((a, b) => (b.startT < a.startT ? b : a));
     const firstAt = first.startT < 3 ? (o.live ? 'happening now' : 'at takeoff') : `${o.live ? 'next' : 'first'} ${when(first.startT, o.live)}`;
-    return `${main}\nAlso ${list} ${others.length > 1 ? 'patches' : 'patch'}, ${firstAt}`;
+    return `${main}\nAlso ${list}, ${firstAt}`;
   }
 
   // What each level feels like, in a few words.

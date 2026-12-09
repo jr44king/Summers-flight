@@ -243,10 +243,10 @@ html, body.maplayout { height: 100%; overflow: hidden; overscroll-behavior: none
 /* The summary shown at the top of the sheet once there's a forecast */
 .peek { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 4px 12px; width: 100%; text-align: left; margin: -2px 0 14px; padding: 12px 14px;
   border: 0; border-radius: var(--radius); background: var(--card); color: var(--text); font: inherit; cursor: pointer; box-shadow: 0 1px 2px rgba(80,20,45,.06); }
-.peek .meter { grid-row: span 2; flex-direction: column; gap: 3px; margin: 0; }
+.peek .meter { grid-row: span 2; flex-direction: column-reverse; gap: 3px; margin: 0; }
 .peek .meter i { width: 26px; height: 5px; }
 .peek b { font-size: 20px; line-height: 1.15; }
-.peek span:not(.meter) { font-size: 14px; color: var(--muted); white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.peek span:not(.meter) { font-size: 14px; color: var(--muted); white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* Computers and iPads: the sheet becomes a floating side panel */
 @media (min-width: 768px) {

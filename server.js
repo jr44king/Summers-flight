@@ -837,6 +837,11 @@ async function appRoute(req, res, p, url) {
 // ---------- HTTP routes ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json' };
 
+// A fingerprint of the page's files, so phones never mix an old page with new code.
+const ASSET_VERSION = require('crypto').createHash('sha1')
+  .update(['app.js', 'style.css', 'mapkit-shim.js'].map((f) => { try { return fs.readFileSync(path.join(PUBLIC_DIR, f)); } catch { return ''; } }).join('|'))
+  .digest('hex').slice(0, 10);
+
 function serveStatic(req, res, pathname) {
   const pretty = { '/': 'index.html', '/privacy': 'privacy.html', '/terms': 'terms.html', '/support': 'support.html', '/about': 'about.html' };
   const rel = pretty[pathname] || decodeURIComponent(pathname).replace(/^\/+/, '');
@@ -852,8 +857,9 @@ function serveStatic(req, res, pathname) {
         .replace(/\{\{APP_NAME\}\}/g, ext === '.json' ? config.appName.replace(/"/g, '') : esc(config.appName))
         .replace(/\{\{COMPANY\}\}/g, esc(config.companyName))
         .replace(/\{\{SUPPORT_EMAIL\}\}/g, esc(config.supportEmail || 'the email address on our App Store page'))
-        .replace(/\{\{CONFIG_JSON\}\}/g, JSON.stringify(publicConfig()).replace(/</g, '\\u003c'));
-      res.writeHead(200, { 'Content-Type': MIME[ext], 'Cache-Control': 'no-cache' });
+        .replace(/\{\{CONFIG_JSON\}\}/g, JSON.stringify(publicConfig()).replace(/</g, '\\u003c'))
+        .replace(/\{\{V\}\}/g, ASSET_VERSION);
+      res.writeHead(200, { 'Content-Type': MIME[ext], 'Cache-Control': ext === '.html' ? 'no-store' : 'no-cache' });
       return res.end(out);
     }
     res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': 'public, max-age=300' });

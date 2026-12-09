@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="manifest" href="manifest.json">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v={{V}}">
 <script>window.APP_CONFIG = {{CONFIG_JSON}};</script>
 </head>
 <body class="maplayout">
@@ -196,7 +196,7 @@
 (function () {
   var cfg = window.APP_CONFIG || {}, started = false;
   function add(src, done) { var el = document.createElement('script'); el.src = src; el.onload = done; el.onerror = done; document.body.appendChild(el); }
-  function regular() { if (started) return; started = true; add('https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js', function () { add('app.js'); }); }
+  function regular() { if (started) return; started = true; add('https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js', function () { add('app.js?v={{V}}'); }); }
   var off = false;
   try { off = sessionStorage.getItem('noMapKit') === '1'; } catch (e) { /* private mode */ }
   if (!cfg.mapkitToken || off) return regular();
@@ -205,7 +205,7 @@
     if (!window.mapkit || !window.mapkit.Map) return regular();
     started = true;
     document.documentElement.classList.add('applemap');
-    add('mapkit-shim.js', function () { add('app.js'); });
+    add('mapkit-shim.js?v={{V}}', function () { add('app.js?v={{V}}'); });
   };
   var mk = document.createElement('script');
   mk.src = 'https://cdn.apple-mapkit.com/mk/5.x.x/mapkit.core.js';
