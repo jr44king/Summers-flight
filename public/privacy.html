@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Privacy · {{APP_NAME}}</title>
-<meta name="theme-color" content="#fdeef3">
+<meta name="theme-color" content="#eef6fd">
 <link rel="stylesheet" href="style.css">
 <style>
   main.doc { max-width: 680px; padding-bottom: 40px; }
@@ -29,11 +29,15 @@
   <li><b>Flights and airports you look up.</b> The airports, times or flight number you enter are sent to our server so it can work out the forecast. They aren’t linked to you and aren’t kept after the answer is sent.</li>
   <li><b>Flight alerts (iPhone app only).</b> If you choose to follow a flight, we keep your phone’s notification address (a random code from Apple that can’t identify you), the flight number, and whether you have an active subscription. We delete this automatically a few hours after the flight lands, or when you stop following it.</li>
   <li><b>Subscriptions.</b> Payments are handled entirely by Apple. The app sends us Apple’s signed confirmation of your subscription, which says which plan it is and when it renews. We never see your name, email address, Apple ID or payment details.</li>
-  <li><b>Your internet address.</b> Like any website, our server sees the internet address your request comes from. We use it for a few minutes to stop overuse, and don’t store it. Our hosting provider may keep standard server logs for a short time for security.</li>
+  <li><b>A random phone ID (iPhone app only).</b> The app makes a random code on your phone so it can remember that you have Pro. It isn’t linked to your name, Apple ID or anything else about you.</li>
+  <li><b>Your internet address.</b> Like any website, our server sees the internet address your request comes from. We use it for a few minutes to stop overuse, and don’t store it. Our hosting provider (Render) may keep standard server logs for a short time for security. Flight-alert details are kept in our database provider (Upstash) only for the time described above.</li>
 </ul>
 
 <h2>Other services the app talks to</h2>
-<p>To work out the forecast, our server asks weather and flight-tracking services about the flight. Only flight details are sent, never anything about you. These include the U.S. National Weather Service, Open-Meteo, FlightAware and adsb.lol. The map, radar images and map software load straight to your device from Esri (ArcGIS), Iowa State University and Cloudflare (cdnjs). Like any website, these services see your internet address when they send the images.</p>
+<p>To work out the forecast, our server asks weather and flight-tracking services about the flight. Only flight details are sent, never anything about you. These include the U.S. National Weather Service, Open-Meteo, FlightAware and adsb.lol. The map loads straight to your device from Apple Maps, map software from Cloudflare (cdnjs), and radar images from Iowa State University. Like any website, these services see your internet address when they send the images.</p>
+
+<h2>Saved flights</h2>
+<p>So you can see your forecast without internet, the iPhone app keeps a copy of your latest flight on your phone. It never leaves your phone.</p>
 
 <h2>Location and contacts</h2>
 <p>The app doesn’t use your location, contacts, photos or any other personal data on your phone.</p>

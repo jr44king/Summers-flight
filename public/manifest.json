@@ -3,7 +3,7 @@
   "short_name": "{{APP_NAME}}",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#fdeef3",
-  "theme_color": "#fdeef3",
+  "background_color": "#eef6fd",
+  "theme_color": "#eef6fd",
   "icons": [{ "src": "apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }]
 }

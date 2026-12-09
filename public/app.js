@@ -8,6 +8,10 @@
     return;
   }
   const $ = (id) => document.getElementById(id);
+  // A tiny tap of vibration in the iPhone app (like native apps), and when a finger last touched the screen.
+  const haptic = (style) => { try { window.webkit.messageHandlers.app.postMessage({ type: 'haptic', style: style || 'light' }); } catch { /* website */ } };
+  let lastTouch = 0;
+  ['touchstart', 'touchmove'].forEach((ev) => document.addEventListener(ev, () => { lastTouch = Date.now(); }, { passive: true, capture: true }));
   // No pinch-zooming the whole page like a website (Safari ignores the page's no-zoom setting); the map still zooms.
   ['gesturestart', 'gesturechange'].forEach((ev) => document.addEventListener(ev, (e) => { if (!e.target.closest || !e.target.closest('#map')) e.preventDefault(); }, { passive: false }));
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -40,6 +44,7 @@
   // ---------- tabs ----------
   function setMode(mode) {
     const prev = state.mode;
+    if (prev !== mode) haptic('select');
     state.mode = mode;
     $('tabPlan').setAttribute('aria-selected', mode === 'plan');
     $('tabLive').setAttribute('aria-selected', mode === 'live');
@@ -207,6 +212,7 @@
     if (!$('date').value || !$('time').value) return showError('Pick a departure date and time.');
     document.activeElement && document.activeElement.blur();
     store.set('plan', { from, to, date: $('date').value, time: $('time').value });
+    haptic('medium');
     busy($('planBtn'), true, 'Checking the skies…');
     try {
       const o = await getJSON(`/api/forecast?from=${from}&to=${to}&depart=${$('date').value}T${$('time').value}`);
@@ -371,6 +377,7 @@
   }
   document.addEventListener('click', (e) => {
     if (!e.target.closest('[data-unlock]')) return;
+    haptic('medium');
     if (native) native.postMessage({ type: 'paywall' });
     else location.href = '/about';
   });
@@ -423,7 +430,7 @@
   });
 
   // ---------- map ----------
-  const dark = false; // the pink theme is always light
+  const dark = false; // the light-blue theme is always light
   const map = L.map('map', { zoomSnap: 0.25, zoomControl: false, attributionControl: true, dragging: true, touchZoom: true, scrollWheelZoom: true, doubleClickZoom: true, boxZoom: false, keyboard: false, tap: false, worldCopyJump: true }).setView([39, -97], 3);
   map.attributionControl.setPosition('topleft');
   // Esri's clean grey basemap (with an ArcGIS key in the App Store version: see lib/config.js).
@@ -486,8 +493,8 @@
       flown.push(...trail, here);
       if (flown.length > 1) {
         L.polyline(flown, state.trailIsComplete
-          ? { color: '#b0748d', weight: 3.5, opacity: 0.85, lineCap: 'round', lineJoin: 'round' }
-          : { color: '#c98aa3', weight: 3, dashArray: '2 7', lineCap: 'round', opacity: 0.9 }).addTo(routeLayer);
+          ? { color: '#6f93b5', weight: 3.5, opacity: 0.85, lineCap: 'round', lineJoin: 'round' }
+          : { color: '#8fb3d4', weight: 3, dashArray: '2 7', lineCap: 'round', opacity: 0.9 }).addTo(routeLayer);
       }
       if (rt && rt.origin) L.marker([rt.origin.lat, rt.origin.lon], { icon: pinIcon() }).bindTooltip(code(rt.origin), { permanent: true, direction: 'left', offset: [-8, 0] }).addTo(routeLayer);
     }
@@ -612,6 +619,7 @@
       const i = order.indexOf(sheet.at);
       pick = order[Math.max(0, Math.min(2, i + (v > 0 ? 1 : -1)))];
     }
+    if (pick !== sheet.at) haptic('soft');
     sheet.to(pick);
   };
   sheetEl.addEventListener('touchstart', (e) => {
@@ -797,7 +805,7 @@
     if (p) {
       const next = line[Math.min(line.indexOf(p) + 1, line.length - 1)];
       const brg = next && next !== p ? (Math.atan2((next[1] - p[1]) * Math.cos(p[0] * Math.PI / 180), next[0] - p[0]) * 180 / Math.PI + 360) % 360 : 90;
-      L.marker([p[0], p[1]], { interactive: false, zIndexOffset: 900, icon: L.divIcon({ className: '', iconSize: [28, 28], iconAnchor: [14, 14], html: `<svg class="plane-ico" width="28" height="28" viewBox="0 0 24 24" style="transform:rotate(${brg}deg)"><path fill="#d6336c" stroke="#fff" stroke-width="1.2" d="M12 2c.7 0 1.2.8 1.2 1.8v5.4l7.3 4.3v1.9l-7.3-2.2v4.6l2.2 1.6v1.6L12 20.1 8.6 21v-1.6l2.2-1.6v-4.6l-7.3 2.2v-1.9l7.3-4.3V3.8C10.8 2.8 11.3 2 12 2z"/></svg>` }) }).addTo(ghostLayer);
+      L.marker([p[0], p[1]], { interactive: false, zIndexOffset: 900, icon: L.divIcon({ className: '', iconSize: [28, 28], iconAnchor: [14, 14], html: `<svg class="plane-ico" width="28" height="28" viewBox="0 0 24 24" style="transform:rotate(${brg}deg)"><path fill="#1f7fd1" stroke="#fff" stroke-width="1.2" d="M12 2c.7 0 1.2.8 1.2 1.8v5.4l7.3 4.3v1.9l-7.3-2.2v4.6l2.2 1.6v1.6L12 20.1 8.6 21v-1.6l2.2-1.6v-4.6l-7.3 2.2v-1.9l7.3-4.3V3.8C10.8 2.8 11.3 2 12 2z"/></svg>` }) }).addTo(ghostLayer);
     }
     const tz = o.origin && o.origin.tz;
     // Always say what the weather layer is showing, even when there's nothing to draw.
@@ -849,7 +857,7 @@
       // NOAA radar (US), via Iowa State's free public-domain tiles, allowed in commercial apps.
       // The last hour plays as a loop, 5 minutes per frame, so rain and storms visibly move.
       stopLoop();
-      const mins = [55, 50, 45, 40, 35, 30, 25, 20, 15, 10, 5, 0];
+      const mins = [50, 40, 30, 25, 20, 10, 5, 0]; // 8 frames: lighter on the phone than 12
       const bust = Math.floor(Date.now() / 300000);
       const frames = mins.map((m) => L.tileLayer(`https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913${m ? '-m' + String(m).padStart(2, '0') + 'm' : ''}/{z}/{x}/{y}.png?${bust}`, {
         opacity: 0, maxZoom: 12, zIndex: 300, className: 'radarframe',
@@ -868,6 +876,8 @@
       if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
         const step = () => {
           if (radarLayer !== group) return;
+          // Hold still while a finger is on the screen or the panel is open, so dragging stays smooth.
+          if (Date.now() - lastTouch < 900 || sheet.at === 'full' || document.hidden) { loopTimer = setTimeout(step, 400); return; }
           frames[i].setOpacity(0);
           i = (i + 1) % frames.length;
           frames[i].setOpacity(0.7);
@@ -928,6 +938,7 @@
     store.set('live', { flight: q, to });
     state.live = { q, to };
     showAlertBtn(); $('alertNote').classList.add('hidden');
+    haptic('medium');
     busy($('liveBtn'), true, 'Finding the flight…');
     const u = new URL(location.href); u.search = `?flight=${q}${to ? '&to=' + to : ''}`; history.replaceState(null, '', u);
     try {
@@ -1120,7 +1131,7 @@
     const f = state.plane;
     if (!f) return;
     const pos = planeNow();
-    const html = `<svg class="plane-ico" width="30" height="30" viewBox="0 0 24 24" style="transform:rotate(${f.track || 0}deg)"><path fill="#d6336c" stroke="#fff" stroke-width="1.2" d="M12 2c.7 0 1.2.8 1.2 1.8v5.4l7.3 4.3v1.9l-7.3-2.2v4.6l2.2 1.6v1.6L12 20.1 8.6 21v-1.6l2.2-1.6v-4.6l-7.3 2.2v-1.9l7.3-4.3V3.8C10.8 2.8 11.3 2 12 2z"/></svg>`;
+    const html = `<svg class="plane-ico" width="30" height="30" viewBox="0 0 24 24" style="transform:rotate(${f.track || 0}deg)"><path fill="#1f7fd1" stroke="#fff" stroke-width="1.2" d="M12 2c.7 0 1.2.8 1.2 1.8v5.4l7.3 4.3v1.9l-7.3-2.2v4.6l2.2 1.6v1.6L12 20.1 8.6 21v-1.6l2.2-1.6v-4.6l-7.3 2.2v-1.9l7.3-4.3V3.8C10.8 2.8 11.3 2 12 2z"/></svg>`;
     if (!planeMarker || !planeLayer.hasLayer(planeMarker)) {
       planeLayer.clearLayers();
       planeMarker = L.marker(pos, { zIndexOffset: 1000, icon: L.divIcon({ className: '', iconSize: [30, 30], iconAnchor: [15, 15], html }) }).addTo(planeLayer);
