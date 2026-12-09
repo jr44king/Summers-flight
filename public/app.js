@@ -747,9 +747,11 @@
     }
     let k = 0;
     if (rd && rd.times) for (let i = 1; i < rd.times.length; i++) if (Math.abs(rd.times[i] - when) < Math.abs(rd.times[k] - when)) k = i;
+    let drawn = 0;
     if (!hrrr.layer && rd && rd.cells) rd.cells.forEach((c, i) => {
       const mm = (rd.rain[i] || [])[k] || 0, storm = (rd.storm[i] || [])[k];
       if (mm < 0.1 && !storm) return;
+      drawn++;
       L.circle(c, { pane: 'rainFc', radius: rd.radiusKm * 1000, stroke: false, fillColor: rainColor(mm, storm), fillOpacity: storm ? 0.42 : 0.32, interactive: false }).addTo(fcLayer);
     });
     // Where the plane will be at that moment.
@@ -762,6 +764,14 @@
       L.marker([p[0], p[1]], { interactive: false, zIndexOffset: 900, icon: L.divIcon({ className: '', iconSize: [28, 28], iconAnchor: [14, 14], html: `<svg class="plane-ico" width="28" height="28" viewBox="0 0 24 24" style="transform:rotate(${brg}deg)"><path fill="#d6336c" stroke="#fff" stroke-width="1.2" d="M12 2c.7 0 1.2.8 1.2 1.8v5.4l7.3 4.3v1.9l-7.3-2.2v4.6l2.2 1.6v1.6L12 20.1 8.6 21v-1.6l2.2-1.6v-4.6l-7.3 2.2v-1.9l7.3-4.3V3.8C10.8 2.8 11.3 2 12 2z"/></svg>` }) }).addTo(ghostLayer);
     }
     const tz = o.origin && o.origin.tz;
+    // Always say what the weather layer is showing, even when there's nothing to draw.
+    const wetAny = rd && rd.cells && rd.cells.some((_, i) => (rd.rain[i] || []).some((v) => v >= 0.1) || (rd.storm[i] || []).some(Boolean));
+    const chipText = hrrr.layer ? 'Radar forecast for your flight'
+      : drawn ? 'Rain forecast for your flight'
+      : rd && !wetAny ? 'No rain or storms on your route'
+      : rd ? 'Dry here at this point in the flight' : '';
+    $('radarChip').textContent = chipText;
+    $('radarChip').classList.toggle('hidden', !chipText);
     $('radarTimeLabel').textContent = t <= 0 ? `Takeoff · ${fmtTime(o.departUtc, tz)}` : t >= o.durationMin ? `Landing · ${fmtTime(o.arriveUtc, o.dest && o.dest.tz)}` : `${fmtTime(when, tz)} · ${dur(t)} into the flight`;
   }
 
