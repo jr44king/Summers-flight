@@ -57,6 +57,9 @@ async function fetchJSON(url, opts = {}) {
       const err = new Error(`${new URL(url).host} answered ${res.status}`);
       err.status = res.status;
       err.headers = res.headers;
+      // Log the service's own reason (never the URL, which can hold an API key).
+      let reason = ''; try { reason = (JSON.parse(text) || {}).reason || ''; } catch { /* not JSON */ }
+      if (reason) console.warn(`[${new URL(url).host}] ${res.status}: ${String(reason).slice(0, 200)}`);
       throw err;
     }
     const out = text.trim() ? JSON.parse(text) : null;
