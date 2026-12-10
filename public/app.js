@@ -776,12 +776,17 @@
     return hrrr;
   }
   const inUS = (lat, lon) => lat > 21 && lat < 53 && lon > -134 && lon < -60;
-  function clearHrrr() { if (hrrr.layer) { map.removeLayer(hrrr.layer); hrrr.layer = null; hrrr.url = ''; } }
+  function clearHrrr() { if (typeof scrub !== 'undefined') clearTimeout(scrub.hrrrTimer); if (hrrr.layer) { map.removeLayer(hrrr.layer); hrrr.layer = null; } hrrr.url = ''; }
 
+  // Scrubbing fires many times a second. Rebuilding the map each time (new radar layers, new plane,
+  // new rain circles) ran the phone out of memory, so we reuse what's drawn and only swap the radar
+  // picture once the finger slows down.
+  const scrub = { k: -1, hrrrTimer: null, plane: null, brg: null, raf: 0 };
+  function resetScrub() { scrub.k = -1; scrub.plane = null; scrub.brg = null; clearTimeout(scrub.hrrrTimer); }
   function drawForecastRain() {
-    fcLayer.clearLayers(); ghostLayer.clearLayers();
     const o = state.result;
-    if (!forecastMode() || !$('showRadar').checked) { clearHrrr(); return; }
+    if (scrub.result !== o) { fcLayer.clearLayers(); ghostLayer.clearLayers(); resetScrub(); scrub.result = o; }
+    if (!forecastMode() || !$('showRadar').checked) { fcLayer.clearLayers(); ghostLayer.clearLayers(); resetScrub(); clearHrrr(); return; }
     const t = Number($('radarTime').value) || 0;
     const when = o.departUtc + t * 60000;
     const rd = o.radar;
@@ -792,9 +797,15 @@
       // Detailed simulated radar for this exact time.
       const url = `https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/hrrr::REFD-F${String(offMin).padStart(4, '0')}-${hrrr.run}/{z}/{x}/{y}.png`;
       if (url !== hrrr.url) {
-        const layer = L.tileLayer(url, { opacity: 0.7, zIndex: 300, maxZoom: 12, attribution: 'Radar forecast: NOAA HRRR via <a href="https://mesonet.agron.iastate.edu" target="_blank" rel="noopener">IEM</a>' }).addTo(map);
-        if (hrrr.layer) setTimeout(((old) => () => map.removeLayer(old))(hrrr.layer), 600);
-        hrrr.layer = layer; hrrr.url = url;
+        hrrr.url = url;
+        clearTimeout(scrub.hrrrTimer);
+        const swap = () => {
+          if (hrrr.url !== url) return;
+          const layer = L.tileLayer(url, { opacity: 0.7, zIndex: 300, maxZoom: 12, attribution: 'Radar forecast: NOAA HRRR via <a href="https://mesonet.agron.iastate.edu" target="_blank" rel="noopener">IEM</a>' }).addTo(map);
+          const prev = hrrr.layer; hrrr.layer = layer;
+          if (prev) setTimeout(() => { if (prev !== hrrr.layer) map.removeLayer(prev); }, 500);
+        };
+        if (hrrr.layer) scrub.hrrrTimer = setTimeout(swap, 250); else swap(); // wait until the finger pauses
       }
       $('radarNote').textContent = 'Simulated radar forecast for your flight time';
     } else {
@@ -809,12 +820,18 @@
     let k = 0;
     if (rd && rd.times) for (let i = 1; i < rd.times.length; i++) if (Math.abs(rd.times[i] - when) < Math.abs(rd.times[k] - when)) k = i;
     let drawn = 0;
-    if (!hrrr.layer && rd && rd.cells) rd.cells.forEach((c, i) => {
-      const mm = (rd.rain[i] || [])[k] || 0, storm = (rd.storm[i] || [])[k];
-      if (mm < 0.1 && !storm) return;
-      drawn++;
-      L.circle(c, { pane: 'rainFc', radius: rd.radiusKm * 1000, stroke: false, fillColor: rainColor(mm, storm), fillOpacity: storm ? 0.42 : 0.32, interactive: false }).addTo(fcLayer);
-    });
+    const kKey = hrrr.layer || hrrr.url ? -2 : k;
+    if (kKey !== scrub.k) { // rain circles only change when the forecast hour changes
+      fcLayer.clearLayers();
+      scrub.k = kKey; scrub.drawn = 0;
+      if (kKey >= 0 && rd && rd.cells) rd.cells.forEach((c, i) => {
+        const mm = (rd.rain[i] || [])[k] || 0, storm = (rd.storm[i] || [])[k];
+        if (mm < 0.1 && !storm) return;
+        scrub.drawn++;
+        L.circle(c, { pane: 'rainFc', radius: rd.radiusKm * 1000, stroke: false, fillColor: rainColor(mm, storm), fillOpacity: storm ? 0.42 : 0.32, interactive: false }).addTo(fcLayer);
+      });
+    }
+    drawn = scrub.drawn || 0;
     // Where the plane will be at that moment.
     const line = o.line || [];
     let p = line[0];
@@ -822,7 +839,10 @@
     if (p) {
       const next = line[Math.min(line.indexOf(p) + 1, line.length - 1)];
       const brg = next && next !== p ? (Math.atan2((next[1] - p[1]) * Math.cos(p[0] * Math.PI / 180), next[0] - p[0]) * 180 / Math.PI + 360) % 360 : 90;
-      L.marker([p[0], p[1]], { interactive: false, zIndexOffset: 900, icon: L.divIcon({ className: '', iconSize: [28, 28], iconAnchor: [14, 14], html: `<svg class="plane-ico" width="28" height="28" viewBox="0 0 24 24" style="transform:rotate(${brg}deg)"><path fill="#1f7fd1" stroke="#fff" stroke-width="1.2" d="M12 2c.7 0 1.2.8 1.2 1.8v5.4l7.3 4.3v1.9l-7.3-2.2v4.6l2.2 1.6v1.6L12 20.1 8.6 21v-1.6l2.2-1.6v-4.6l-7.3 2.2v-1.9l7.3-4.3V3.8C10.8 2.8 11.3 2 12 2z"/></svg>` }) }).addTo(ghostLayer);
+      const b10 = Math.round(brg / 10) * 10;
+      const icon = () => L.divIcon({ className: '', iconSize: [28, 28], iconAnchor: [14, 14], html: `<svg class="plane-ico" width="28" height="28" viewBox="0 0 24 24" style="transform:rotate(${b10}deg)"><path fill="#1f7fd1" stroke="#fff" stroke-width="1.2" d="M12 2c.7 0 1.2.8 1.2 1.8v5.4l7.3 4.3v1.9l-7.3-2.2v4.6l2.2 1.6v1.6L12 20.1 8.6 21v-1.6l2.2-1.6v-4.6l-7.3 2.2v-1.9l7.3-4.3V3.8C10.8 2.8 11.3 2 12 2z"/></svg>` });
+      if (!scrub.plane) { ghostLayer.clearLayers(); scrub.plane = L.marker([p[0], p[1]], { interactive: false, zIndexOffset: 900, icon: icon() }).addTo(ghostLayer); scrub.brg = b10; }
+      else { scrub.plane.setLatLng([p[0], p[1]]); if (scrub.brg !== b10) { scrub.plane.setIcon(icon()); scrub.brg = b10; } }
     }
     const tz = o.origin && o.origin.tz;
     // Always say what the weather layer is showing, even when there's nothing to draw.
@@ -869,7 +889,7 @@
       if (!hrrr.run && o.line.every((q) => inUS(q[0], q[1]))) radarTimer = setTimeout(showRadar, 60000); // detailed radar didn't load: retry
       return;
     }
-    $('radarTimeRow').classList.add('hidden'); fcLayer.clearLayers(); ghostLayer.clearLayers(); clearHrrr();
+    $('radarTimeRow').classList.add('hidden'); fcLayer.clearLayers(); ghostLayer.clearLayers(); resetScrub(); clearHrrr();
     if (CFG.liveRadar !== 'rainviewer') {
       // NOAA radar (US), via Iowa State's free public-domain tiles, allowed in commercial apps.
       // The last hour plays as a loop, 5 minutes per frame, so rain and storms visibly move.
@@ -928,11 +948,11 @@
     stormLayer.clearLayers();
     stopLoop();
     if (radarLayer) { map.removeLayer(radarLayer); radarLayer = null; }
-    fcLayer.clearLayers(); ghostLayer.clearLayers(); clearHrrr();
+    fcLayer.clearLayers(); ghostLayer.clearLayers(); resetScrub(); clearHrrr();
     $('radarTimeRow').classList.add('hidden');
     $('radarNote').textContent = forecastMode() ? 'Forecast rain & storms during your flight' : 'Rain & storms, last 2 hours';
   }
-  $('radarTime').addEventListener('input', drawForecastRain);
+  $('radarTime').addEventListener('input', () => { if (scrub.raf) return; scrub.raf = requestAnimationFrame(() => { scrub.raf = 0; drawForecastRain(); }); });
   $('showRadar').checked = store.get('radar') !== false; // weather shows on the map unless she turned it off
   if ($('showRadar').checked) showRadar();
   $('showRadar').addEventListener('change', (e) => {
